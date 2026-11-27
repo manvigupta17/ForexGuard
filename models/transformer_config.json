@@ -21,8 +21,8 @@
     "daily_unique_ips",
     "daily_session_count"
   ],
-  "val_auc": 0.6435,
-  "val_ap": 0.4433,
-  "threshold": 3.557516,
+  "val_auc": 0.5616,
+  "val_ap": 0.407,
+  "threshold": 4.515104,
   "paper_ref": "Bao et al. arXiv 2504.00287, adapted for unsupervised"
 }

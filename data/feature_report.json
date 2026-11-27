@@ -91,44 +91,15 @@
     "concept_drift_trade_ratio",
     "trade_dow_gini",
     "trade_hour_entropy",
-    "portal_hour_entropy",
-    "login_risk_score",
-    "financial_risk_score",
-    "trading_risk_score",
-    "network_risk_score",
-    "composite_risk_score"
+    "portal_hour_entropy"
   ],
   "fixes_applied": [],
   "top_features": {
     "composite_risk_score": {
-      "mean_normal": 0.1234,
-      "mean_anomalous": 0.2015,
-      "correlation": 0.5635,
-      "abs_corr": 0.5635
-    },
-    "deposit_amount_cv": {
-      "mean_normal": 0.2665,
-      "mean_anomalous": 0.3673,
-      "correlation": 0.2182,
-      "abs_corr": 0.2182
-    },
-    "brute_force_max_burst": {
-      "mean_normal": 0.9068,
-      "mean_anomalous": 2.037,
-      "correlation": 0.2106,
-      "abs_corr": 0.2106
-    },
-    "ip_entropy": {
-      "mean_normal": 0.8775,
-      "mean_anomalous": 1.3087,
-      "correlation": 0.2006,
-      "abs_corr": 0.2006
-    },
-    "dormant_withdrawal_flag": {
-      "mean_normal": 0.0,
-      "mean_anomalous": 0.0,
-      "correlation": NaN,
-      "abs_corr": NaN
+      "mean_normal": 0.1159,
+      "mean_anomalous": 0.1928,
+      "correlation": 0.5706,
+      "abs_corr": 0.5706
     },
     "trading_risk_score": {
       "mean_normal": 0.1847,
@@ -167,16 +138,34 @@
       "abs_corr": 0.2891
     },
     "financial_risk_score": {
-      "mean_normal": 0.1657,
-      "mean_anomalous": 0.2193,
-      "correlation": 0.2229,
-      "abs_corr": 0.2229
+      "mean_normal": 0.1261,
+      "mean_anomalous": 0.1769,
+      "correlation": 0.2486,
+      "abs_corr": 0.2486
+    },
+    "deposit_amount_cv": {
+      "mean_normal": 0.2665,
+      "mean_anomalous": 0.3673,
+      "correlation": 0.2182,
+      "abs_corr": 0.2182
     },
     "unique_ip_count": {
       "mean_normal": 2.0411,
       "mean_anomalous": 13.3333,
       "correlation": 0.2152,
       "abs_corr": 0.2152
+    },
+    "brute_force_max_burst": {
+      "mean_normal": 0.9068,
+      "mean_anomalous": 2.037,
+      "correlation": 0.2106,
+      "abs_corr": 0.2106
+    },
+    "ip_entropy": {
+      "mean_normal": 0.8775,
+      "mean_anomalous": 1.3087,
+      "correlation": 0.2006,
+      "abs_corr": 0.2006
     },
     "login_risk_score": {
       "mean_normal": 0.1174,
@@ -219,6 +208,12 @@
       "mean_anomalous": 0.0109,
       "correlation": 0.187,
       "abs_corr": 0.187
+    },
+    "std_volume": {
+      "mean_normal": 4181.8717,
+      "mean_anomalous": 11369.0602,
+      "correlation": 0.1841,
+      "abs_corr": 0.1841
     }
   },
   "feature_groups": {

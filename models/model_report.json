@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-03-29T17:52:46.089614",
+  "timestamp": "2026-11-27T19:38:51.406253",
   "version": "v4",
   "paper_reference": "Bao et al. (2025) arXiv 2504.00287 \u2014 Staged Sliding Window Transformer",
   "continuous_retraining_strategy": {
@@ -38,7 +38,7 @@
     "Platt scaling calibration \u2192 interpretable probabilities",
     "Daily aggregated features (not modulated static vectors)",
     "Mean-fill padding + attention mask (no false anomaly from zero-fill)",
-    "Temporal train/val split (no future-data leakage)",
+    "Stratified train/val/test split with a held-out test fold never used for tuning",
     "EXPL-01: Unified SHAP across models",
     "EXPL-02: LLM-generated compliance risk summaries (Groq API \u2014 free tier)",
     "Transformer saved with config + factory loader",
@@ -46,23 +46,28 @@
     "Per-epoch MLflow logging (val_loss time series)",
     "Derived statistical features (moving_avg_7d/30d, std_7d, ratio_short_long, z_score, delta)",
     "Sliding window stride=1 training augmentation",
-    "Conditional model triggering \u2014 IF/LOF first, Transformer only for flagged users",
+    "Transformer scores every user directly (no conditional gating on IF/LOF)",
     "Window-level 7-day rolling anomaly score (recent_spike_flag)",
     "Continuous retraining strategy documented",
     "Batch\u2192streaming pipeline architecture documented"
   ],
+  "evaluation_note": "val_* metrics come from the fold used to tune hyperparameters, thresholds, and calibration \u2014 treat them as best-case. test_* metrics come from a held-out fold never used for any tuning decision and are the honest generalization estimate.",
   "models": {
     "isolation_forest": {
       "best_contamination": 0.15,
       "best_n_estimators": 200,
-      "val_auc": 0.7628,
-      "val_ap": 0.517
+      "val_auc": 0.7681,
+      "val_ap": 0.6091,
+      "test_auc": 0.7433,
+      "test_ap": 0.5271
     },
     "local_outlier_factor": {
       "best_n_neighbors": 20,
       "best_contamination": 0.15,
-      "val_auc": 0.7253,
-      "val_ap": 0.4407
+      "val_auc": 0.7834,
+      "val_ap": 0.5363,
+      "test_auc": 0.6768,
+      "test_ap": 0.4021
     },
     "staged_transformer": {
       "best_hidden_dim": 64,
@@ -75,35 +80,54 @@
       ],
       "attention": "entropy_weighted_sinusoidal_PE",
       "training": "unsupervised_autoencoder",
-      "val_auc": 0.6435,
-      "val_ap": 0.4433
+      "val_auc": 0.5616,
+      "val_ap": 0.407,
+      "test_auc": 0.7052,
+      "test_ap": 0.5363
     },
     "ensemble": {
       "method": "rank_fusion_borda_count",
-      "bayesian_refine": true,
+      "bayesian_refine": false,
       "calibration": "platt_scaling",
-      "val_auc": 0.766,
-      "val_ap": 0.5301,
-      "best_threshold": 0.2982,
-      "precision": 0.575,
-      "recall": 0.3407,
-      "f1": 0.4279,
-      "tp": 46,
-      "fp": 34,
-      "fn": 89,
-      "tn": 331
+      "val_auc": 0.7557,
+      "val_ap": 0.5163,
+      "test_auc": 0.7522,
+      "test_ap": 0.5573,
+      "calibrated_test_auc": 0.7522,
+      "best_threshold": 0.5188,
+      "val_precision": 0.4286,
+      "val_recall": 0.7778,
+      "val_f1": 0.5526,
+      "val_tp": 21,
+      "val_fp": 28,
+      "val_fn": 6,
+      "val_tn": 45,
+      "precision": 0.4419,
+      "recall": 0.7037,
+      "f1": 0.5429,
+      "tp": 19,
+      "fp": 24,
+      "fn": 8,
+      "tn": 49
     }
   },
   "alert_tiers": {
-    "LOW": 449,
-    "MEDIUM": 38,
-    "HIGH": 10,
-    "CRITICAL": 3
+    "LOW": 336,
+    "MEDIUM": 95,
+    "HIGH": 51,
+    "CRITICAL": 18
   },
   "tier_thresholds": {
+    "method": "calibrated_probability",
     "CRITICAL": 0.7,
     "HIGH": 0.5,
-    "MEDIUM": 0.35
+    "MEDIUM": 0.3,
+    "q25": 0.0845,
+    "q50": 0.2029,
+    "q75": 0.3705,
+    "iqr": 0.2859,
+    "tukey_inner_fence": 0.7994,
+    "tukey_outer_fence": 1.2283
   },
-  "llm_summaries_generated": 13
+  "llm_summaries_generated": 69
 }

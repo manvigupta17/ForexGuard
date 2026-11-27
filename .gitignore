@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets — never commit API keys
+.env
+
+# MLflow run artefacts (the tracking DB models/mlflow.db IS committed)
+mlruns/
+
+# NOTE: data/*.csv and models/* are intentionally committed — the deployed API
+# loads them at startup (no training runs on Render), and /stream/simulate
+# replays data/portal_events.csv + data/trade_events.csv.

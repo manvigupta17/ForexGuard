@@ -1,7 +1,17 @@
 # ForexGuard — Real-Time Forex Trader Anomaly Detection
 
+> **AI/ML Internship Assessment Submission** — Manvi Gupta
+> Unsupervised anomaly detection engine for a forex brokerage — featuring a multi-scale Transformer autoencoder, Borda count ensemble with Platt calibration, SHAP explainability, LLM compliance narratives, and a live WebSocket dashboard.
 
-> Production-grade, unsupervised anomaly detection engine for a forex brokerage — featuring a multi-scale Transformer autoencoder, Borda count ensemble, SHAP explainability, LLM compliance narratives, and a live WebSocket dashboard.
+| | |
+|---|---|
+| **Live dashboard** | https://forexguard.onrender.com/dashboard |
+| **API docs (Swagger)** | https://forexguard.onrender.com/docs |
+| **Project report (PDF)** | [`ForexGuard Prototype.pdf`](ForexGuard%20Prototype.pdf) · LaTeX source in [`report/`](report/) |
+
+**Headline results** (held-out test users, never used for tuning): ensemble ROC-AUC **0.752**, average precision **0.557**. Alert tiers are calibrated probabilities, and the share of truly anomalous users rises with tier: CRITICAL 78% · HIGH 61% · MEDIUM 34% · LOW 17% (base rate 27%). Details in [§3.7](#37-results).
+
+> Free-tier hosting: the first request after ~15 minutes of inactivity takes ~30–60 s while the service wakes up.
 
 ---
 
@@ -28,8 +38,8 @@ ForexGuard is a four-phase, end-to-end ML pipeline that identifies anomalous use
 
 | Phase | Script | Purpose |
 |---|---|---|
-| 1 | `generate_data.py` | 50,000+ synthetic events across 500 users, 90-day simulation |
-| 2 | `feature_engineering.py` | 80+ behavioural features across 11 groups |
+| 1 | `generate_data.py` | 127,000+ synthetic events across 500 users, 90-day simulation |
+| 2 | `feature_engineering.py` | 97 behavioural features across 11 groups |
 | 3 | `train_models.py` | Three models + calibrated ensemble + SHAP + LLM summaries |
 | 4 | `main.py` + `dashboard.html` | FastAPI REST + WebSocket real-time pipeline |
 
@@ -45,16 +55,16 @@ Raw Events  (login / trade / deposit / withdrawal)
         ▼
 ┌──────────────────────────────────────────────────────┐
 │  Phase 1 — Data Generation  (generate_data.py)       │
-│  500 users · 90-day simulation · 50,000+ events      │
+│  500 users · 90-day simulation · 127,000+ events     │
 │  Distributions: log-normal, Pareto, Gamma            │
-│  12 anomaly types · network-level collusion rings    │
+│  13 anomaly types · network-level collusion rings    │
 │  Output: portal_events.csv · trade_events.csv        │
 └──────────────────────────┬───────────────────────────┘
                            │
                            ▼
 ┌──────────────────────────────────────────────────────┐
 │  Phase 2 — Feature Engineering  (feature_engineering.py) │
-│  80+ features across 11 groups:                      │
+│  97 features across 11 groups:                       │
 │  Login/Access · Financial · Trading · Session        │
 │  Rolling Windows · Inter-event Deltas · Device/IP    │
 │  Graph/Network · Temporal · Composite Risk Scores    │
@@ -75,8 +85,8 @@ Raw Events  (login / trade / deposit / withdrawal)
 │              · Unsupervised autoencoder (MSE score)  │
 │              · Inspired by Bao et al. arXiv:2504.00287│
 │  Ensemble:   Borda count rank-fusion + Platt scaling │
-│  Explain:    SHAP KernelExplainer + per-feature MSE  │
-│  LLM:        Groq llama-3.3-70b compliance summaries │
+│  Explain:    SHAP TreeExplainer + per-feature MSE    │
+│  LLM:        Groq compliance summaries (auto model)  │
 └──────────────────────────┬───────────────────────────┘
                            │
                            ▼
@@ -93,6 +103,7 @@ Raw Events  (login / trade / deposit / withdrawal)
 │                                                      ││
 │  Streaming Pipeline                                  ││
 │  ├── Per-event incremental feature update            ││
+│  ├── Same scoring chain as training (fg_common.py)   ││
 │  ├── Instant triggers (brute-force / spike / geo)    ││
 │  ├── Blended scoring (60% history + 40% live)        ││
 │  └── WebSocket broadcast on CRITICAL/HIGH alert ─────┘│
@@ -117,7 +128,7 @@ Raw Events  (login / trade / deposit / withdrawal)
 
 ### 3.1 Why Unsupervised?
 
-In a real forex brokerage, ground-truth fraud labels are sparse, delayed, and biased (only confirmed cases are labelled). Supervised models would train on an unrepresentative sample. The assignment explicitly prefers an unsupervised approach. All three models operate without labels during training.
+In a real forex brokerage, ground-truth fraud labels are sparse, delayed, and biased (only confirmed cases are labelled). Supervised models would train on an unrepresentative sample. The assignment explicitly prefers an unsupervised approach. Isolation Forest and LOF are fitted without labels; the Transformer autoencoder is fitted only on training-split users assumed normal (a novelty-detection setting). Users are split 60/20/20 (stratified) into train / validation / test: validation labels are used only for hyperparameter selection, ensemble choice and calibration, and the test fold only for the final reported metrics.
 
 ---
 
@@ -162,7 +173,6 @@ This is the novel contribution of ForexGuard, adapted from the research literatu
 | **Sliding window training augmentation** | Training uses stride=1 windows across the 90-day history, not just one sequence per user | Multiplies training samples, improves generalisation to partial histories |
 | **Padding mask** | Padded timesteps (new users with short history) are masked in self-attention | Prevents zero-fill from being interpreted as anomalous activity |
 | **Mean-fill padding** | Padded positions use the user's historical mean rather than zeros | Avoids false anomaly signals from cold-start users |
-| **Conditional triggering** | IF/LOF run first; Transformer only re-scores users with `volume_spike OR login_anomaly` flags | Reduces compute in production; prioritises expensive deep inference where it adds value |
 
 **The paper's sigmoid classifier is replaced with an MSE reconstruction threshold** because the paper assumes access to labelled trading anomalies during training, which this assessment deliberately avoids. Per-feature reconstruction error (`recon_error_per_feat`) is used as a per-dimension anomaly attribution, equivalent to SHAP for the Transformer.
 
@@ -174,30 +184,56 @@ This is the novel contribution of ForexGuard, adapted from the research literatu
 
 IF and LOF share a density-related inductive bias (both penalise isolated points). Averaging their scores under-weights the independent Transformer signal. Borda count rank fusion treats each model as a ranker — it assigns ordinal ranks and combines those, meaning a user who ranks #1 in all three models gets maximum weight regardless of whether the raw scores are on the same scale.
 
-**Platt scaling** (logistic calibration on a held-out validation set) converts the raw ensemble rank scores into interpretable probabilities: a score of 0.87 means the model assigns 87% probability to this user being anomalous. This is directly meaningful to a compliance analyst.
+**Platt scaling** (logistic calibration on a held-out validation set) converts the raw ensemble scores into interpretable probabilities: a score of 0.72 means the model estimates a 72% probability that this user is anomalous. The calibrator is effectively unregularised (`C=1e4`, as in Platt 1999) — with only ~100 validation users the scikit-learn default (`C=1.0`) shrinks the slope so much that no user can exceed ~0.5. The probabilities are used as-is (no min-max re-scaling), so they stay interpretable.
 
-**Optional Bayesian refinement:** After Borda fusion, a logistic regression trained on validation labels is offered as a second-stage combiner. It is only used if its AUC exceeds the Borda baseline — otherwise the simpler Borda count is retained.
+**Optional Bayesian refinement:** After Borda fusion, a logistic regression over the three model scores is offered as a second-stage combiner. Its AUC is measured with 5-fold **out-of-fold** predictions on the validation split (so it is not judged on the labels it was fitted to), and it is only used if that AUC exceeds the label-free Borda baseline.
 
 ---
 
 ### 3.6 Alert Tier Thresholds
 
-Thresholds are computed from the actual score distribution at startup using the **Tukey IQR fence method** (Rousseeuw & Croux robust statistics), not fixed percentiles:
+`calibrated_score` is a Platt-calibrated **probability** that the user is anomalous, so the alert tiers are defined directly on that probability. The same function (`fg_common.compute_tier_thresholds`) is used by `train_models.py` when writing `scores.csv` and by `main.py` at startup, so stored and live tiers always agree:
 
 ```
-CRITICAL : calibrated_score > Q75 + 3.0 × IQR  (extreme outlier, outer fence)
-HIGH     : calibrated_score > Q75 + 1.5 × IQR  (mild outlier, inner fence)
-MEDIUM   : calibrated_score > Q50 + 1.0 × IQR  (above median by one spread)
+CRITICAL : calibrated_score ≥ 0.70   (≥ 70% estimated probability of anomalous behaviour)
+HIGH     : calibrated_score ≥ 0.50
+MEDIUM   : calibrated_score ≥ 0.30
 LOW      : everything else
 ```
 
-This means the threshold adapts to the actual score distribution rather than arbitrarily flagging exactly 5% of users as critical regardless of whether those users are genuinely suspicious.
+**Why not Tukey IQR fences?** Fences (Q75 + 1.5/3 × IQR) assume a concentrated bulk with an outlying tail. An honestly calibrated probability from a model with AUC ≈ 0.75 and a 27% base rate is broad, so the outer fence lands above 1.0 and no user could ever be CRITICAL. The quartiles, IQR and both Tukey fences are still reported at `/alerts/thresholds` as distribution diagnostics.
+
+---
+
+### 3.7 Results
+
+Stratified 60 / 20 / 20 train / validation / test split (500 users, 27% anomalous). The test fold is never used for tuning, thresholds or calibration.
+
+| Model | Val ROC-AUC | **Test ROC-AUC** |
+|---|---|---|
+| Isolation Forest | 0.768 | 0.743 |
+| Local Outlier Factor | 0.783 | 0.677 |
+| Staged SW Transformer | 0.562 | 0.705 |
+| **Ensemble (Borda + Platt)** | 0.756 | **0.752** (AP 0.557) |
+
+The Bayesian LR combiner scored 0.736 out-of-fold on validation, below Borda, so Borda is used.
+
+**Alert tiers (all 500 users)** — precision rises monotonically with tier, as a calibrated score should:
+
+| Tier | Users | Share truly anomalous |
+|---|---|---|
+| CRITICAL (≥ 0.70) | 18 | 77.8% |
+| HIGH (≥ 0.50) | 51 | 60.8% |
+| MEDIUM (≥ 0.30) | 95 | 33.7% |
+| LOW | 336 | 17.3% |
+
+Test-fold confusion matrix at the F1-optimal threshold: TP = 19, FP = 24, FN = 8, TN = 49 (precision 0.44, recall 0.70).
 
 ---
 
 ## 4. Feature Engineering
 
-80+ features across 11 groups, all derived from raw event timestamps and amounts. All thresholds are **data-derived from the population distribution** (loaded from `population_stats.csv`), not hardcoded.
+97 features across 11 groups (90 are model inputs; the 5 label-weighted composite risk scores and 2 activity counters are reporting-only, to avoid label leakage), all derived from raw event timestamps and amounts. All thresholds are **data-derived from the population distribution** (loaded from `population_stats.csv`), not hardcoded.
 
 | Group | Count | Key Features |
 |---|---|---|
@@ -259,7 +295,7 @@ Every behaviour signal listed in the assessment (§8.1–8.7) is implemented:
 
 | Requirement | Implementation | Status |
 |---|---|---|
-| **Unsupervised anomaly detection** | IF + LOF + Transformer all trained without labels | ✅ |
+| **Unsupervised anomaly detection** | IF + LOF without labels; Transformer autoencoder fitted on normal users only | ✅ |
 | **One baseline model** | Isolation Forest | ✅ |
 | **One advanced model** | Staged SW Transformer Autoencoder | ✅ |
 | **Model justification** | Section 3 of this README; `model_report.json` | ✅ |
@@ -271,7 +307,7 @@ Every behaviour signal listed in the assessment (§8.1–8.7) is implemented:
 | **PnL volatility** | `pnl_std`, `pnl_sharpe`, `win_rate` | ✅ |
 | **Streaming / real-time processing** | Async simulation via `stream_simulator.py` + WebSocket push | ✅ |
 | **FastAPI /predict or /score** | Both endpoints exposed | ✅ |
-| **Top contributing features per anomaly** | SHAP top-3 + Transformer per-feature MSE | ✅ |
+| **Top contributing features per anomaly** | SHAP (TreeExplainer, all 500 users) top-3 + Transformer per-feature MSE | ✅ |
 | **Human-readable alerts** | LLM compliance narratives (Groq) + rule-based fallback | ✅ |
 | **MLflow tracking** | Per-epoch val_loss + hyperparameter sweeps | ✅ |
 | **Docker** | `Dockerfile` included | ✅ |
@@ -286,8 +322,10 @@ Every behaviour signal listed in the assessment (§8.1–8.7) is implemented:
 ### Prerequisites
 
 ```bash
-Python 3.10+
-pip install -r requirements.txt
+Python 3.11
+pip install torch==2.3.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-train.txt   # full pipeline (Phases 1–3)
+# API only:  pip install -r requirements.txt
 
 # Optional: GPU acceleration for Transformer training
 pip install torch --index-url https://download.pytorch.org/whl/cu121
@@ -305,6 +343,8 @@ $env:GROQ_API_KEY = "gsk_..."
 
 The pipeline runs fully without `GROQ_API_KEY` — it falls back to rule-based compliance summaries.
 
+**Groq model selection:** Groq retires models regularly (`llama3-8b-8192` and `llama-3.3-70b-versatile` have both been removed). Training and the API therefore query the models available to your key and use the first of `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`. Set `GROQ_MODEL` to prefer a specific one. The model in use is shown at `/models/info`.
+
 ---
 
 ### Step 1 — Generate Synthetic Data
@@ -314,8 +354,8 @@ python generate_data.py
 ```
 
 Output in `data/`:
-- `portal_events.csv` — ~35,000 client portal events
-- `trade_events.csv` — ~20,000 trading terminal events
+- `portal_events.csv` — 40,709 client portal events
+- `trade_events.csv` — 86,743 trading terminal events
 - `labels.csv` — ground-truth anomaly labels
 - `user_profiles.csv` — per-user baseline statistics
 - `population_stats.csv` — population-level distribution thresholds
@@ -329,7 +369,7 @@ python feature_engineering.py
 ```
 
 Output:
-- `data/features.csv` — 80+ feature matrix (500 users × 80+ features)
+- `data/features.csv` — feature matrix (500 users × 97 features)
 - `data/labels_eval.csv` — evaluation labels (separate from feature matrix)
 - `models/scaler.pkl` — fitted RobustScaler
 
@@ -338,7 +378,7 @@ Output:
 ### Step 3 — Train Models
 
 ```bash
-# Fast mode (default, ~10–20 min CPU)
+# Fast mode (default, ~10–15 min CPU)
 python train_models.py
 
 # Full research sweep (~1–2 hrs CPU, higher accuracy)
@@ -370,22 +410,25 @@ curl http://localhost:8000/health
 
 ### Step 5 — Open the Dashboard
 
-```
-Open dashboard.html in your browser, or navigate to:
-http://localhost:8000/dashboard
-```
+Navigate to **http://localhost:8000/dashboard** (it uses whatever host/port served it).
+You will see **API: LIVE** and **WS: Live** in the top-right corner once connected.
 
-The dashboard auto-connects to `ws://localhost:8000/ws/alerts`. You will see **LIVE** in the top-right corner when the WebSocket is established.
+**Quick test of the interface**
+
+1. Stat cards show 500 users — 18 CRITICAL, 51 HIGH, 95 MEDIUM, 336 LOW — and the score histogram covers all users.
+2. Click a flagged user (e.g. **U0338**) → tier, calibrated risk, SHAP drivers and an **AI Compliance Narrative (Groq LLM)**.
+3. Click **▷ Simulate 200 Live Events** a few times → real historical events are replayed; high-risk users raise toast alerts in the live feed.
+4. **Live inference** with default sliders scores **LOW**; pushing all sliders up raises the score.
 
 ---
 
 ### Step 6 — Run the Stream Simulator
 
 ```bash
-python stream_simulator.py
+FOREXGUARD_URL=http://localhost:8000 python stream_simulator.py   # defaults to the Render URL
 ```
 
-This replays all 50,000+ historical events at 1000× real-time speed through the ingest API. Watch CRITICAL and HIGH alerts fire on the dashboard in real time.
+This replays the 127,000+ historical events at 1000× real-time speed through the ingest API. Watch CRITICAL and HIGH alerts fire on the dashboard in real time.
 
 ---
 
@@ -397,18 +440,21 @@ This replays all 50,000+ historical events at 1000× real-time speed through the
 |---|---|---|
 | GET | `/` | API status, model load state, WS endpoints |
 | GET | `/health` | Health check |
-| POST | `/score?user_id=U0042` | Full blended risk profile |
+| POST | `/score?user_id=U0039` | Full blended risk profile (`&generate_llm=true` for a fresh Groq narrative) |
 | POST | `/predict` | Raw feature inference (JSON body) |
 | GET | `/alerts` | Paginated flagged user list |
 | GET | `/alerts/summary/stats` | Aggregate counts for dashboard charts |
+| GET | `/alerts/summary/distribution` | Calibrated-score histogram over all users |
+| GET | `/alerts/thresholds` | Tier thresholds + distribution diagnostics |
 | GET | `/alerts/{user_id}` | Single user detail |
 | POST | `/stream/ingest` | Ingest one real-time event |
 | POST | `/stream/ingest/batch` | Ingest multiple events |
+| POST | `/stream/simulate` | Replay real historical events for random users |
 | GET | `/stream/status` | Pipeline metrics + WS client count |
 | WS | `/ws/alerts` | Real-time alert push channel |
 | WS | `/ws/events` | Raw event echo |
 | GET | `/models/info` | Model metadata + AUC scores |
-| GET | `/features/list` | All 80+ feature names |
+| GET | `/features/list` | All model feature names |
 | GET | `/dashboard` | Serve dashboard.html |
 | GET | `/docs` | Swagger UI |
 
@@ -416,24 +462,26 @@ This replays all 50,000+ historical events at 1000× real-time speed through the
 
 ```json
 {
-  "user_id": "U0042",
-  "if_score": 0.7821,
-  "lof_score": 0.6543,
-  "trans_score": 0.8102,
-  "ensemble_score": 0.7654,
-  "calibrated_score": 0.8231,
+  "user_id": "U0039",
+  "if_score": 1.0,
+  "lof_score": 0.834,
+  "trans_score": 0.4475,
+  "ensemble_score": 1.0,
+  "calibrated_score": 0.7774,
   "alert_tier": "CRITICAL",
-  "score_source": "blended",
-  "shap_top1_feature": "volume_spike_ratio",
-  "shap_top1_value": 0.4312,
-  "shap_top2_feature": "latency_arb_ratio",
-  "shap_top2_value": 0.2841,
-  "shap_top3_feature": "offhours_login_ratio",
-  "shap_top3_value": 0.1923,
-  "llm_risk_summary": "User U0042 exhibits a 12× trade volume spike ...",
-  "composite_risk_score": 0.812,
-  "financial_risk_score": 0.643,
-  "trading_risk_score": 0.891
+  "score_source": "precomputed",
+  "shap_top1_feature": "deposit_withdrawal_ratio",
+  "shap_top1_value": 0.521,
+  "shap_top2_feature": "latency_arb_trade_count",
+  "shap_top2_value": 0.4858,
+  "shap_top3_feature": "moving_avg_volume_30d",
+  "shap_top3_value": 0.3944,
+  "trans_top1_feature": "daily_pnl",
+  "llm_risk_summary": "The client exhibits a pronounced deviation from typical activity, with a strong outlier profile driven by an u ...",
+  "summary_source": "llm",
+  "composite_risk_score": 0.1832,
+  "financial_risk_score": 0.093,
+  "trading_risk_score": 0.4254
 }
 ```
 
@@ -457,13 +505,16 @@ This replays all 50,000+ historical events at 1000× real-time speed through the
 
 ```json
 {
-  "user_id": "U0042",
+  "user_id": "U0338",
   "tier": "CRITICAL",
-  "score": 0.87,
-  "trigger": "volume_spike",
-  "top_feature": "volume_spike_ratio",
-  "llm_summary": "User exhibits 12× volume spike relative to 30-day baseline...",
-  "timestamp": "2024-03-15T14:32:05.123456"
+  "score": 0.7529,
+  "source": "blended",
+  "trigger": "instant",
+  "trigger_reason": "known_high_risk",
+  "top_feature": "mean_margin_used",
+  "llm_summary": "User U0338 exhibits extreme outlier behavior, with unusually high margin utilization ...",
+  "summary_source": "llm",
+  "timestamp": "2026-11-27T14:04:01.408703"
 }
 ```
 
@@ -478,9 +529,18 @@ Certain event patterns bypass the 100-event buffer and trigger immediate scoring
 | Brute-force login | ≥ 3 failed logins within 10 minutes | Account takeover risk; cannot wait |
 | Volume spike | Trade volume > 5× user's rolling mean | May indicate wash trading in progress |
 | Large withdrawal | Amount ≥ $5,000 | High financial exposure |
-| Geo-impossible login | Two logins from different continents within 2 hours | Physically impossible travel |
+| Geo-impossible login | A login from a different continent < 2 hours after the previous login | Physically impossible travel |
 
-Blended scoring combines 60% of the pre-computed historical score with 40% of the live inference score. This provides stability against single-event noise while remaining reactive to sustained anomalous patterns.
+**How a live score is computed.** `main.py` reproduces the Phase 3 scoring chain exactly (shared code lives in `fg_common.py`):
+
+1. **Feature snapshot** — a known user starts from their 90-day historical feature row; an unseen user starts from the population median (the RobustScaler centre — "assume typical until evidence says otherwise"). Live events then update counts, totals, maxima and ratios incrementally (e.g. `brute_force_max_burst` = max failed logins in any 10-minute window, exactly as in Phase 2).
+2. **Scale → derived features → IF + LOF**, normalised with the training population's min/max.
+3. **Ensemble** with the method training selected (Bayesian LR or Borda rank fusion), using the user's pre-computed Transformer score (the Transformer is not re-run live — see trade-offs).
+4. **Platt calibration** → calibrated score on the same scale as `scores.csv`.
+
+At startup the API re-scores all 500 training users through this chain and reports the deviation from `scores.csv` at `/models/info → live_scorer`, proving batch and live scores are consistent.
+
+**Blending:** `final = 0.6 × historical calibrated score + 0.4 × live calibrated score`. A live score can upgrade a known user's tier but never downgrade it below the tier computed on their full history. Unseen users are scored on the live score alone.
 
 ---
 
@@ -497,13 +557,7 @@ Blended scoring combines 60% of the pre-computed historical score with 40% of th
 
 **1. Prepare your repository**
 
-```bash
-git init
-git add .
-git commit -m "Initial ForexGuard submission"
-git remote add origin https://github.com/YOUR_USERNAME/forexguard.git
-git push -u origin main
-```
+Commit the code together with `models/` and `data/` (they are intentionally not git-ignored), e.g. to `https://github.com/manvigupta17/ForexGuard`. `render.yaml` in the repository root describes the service.
 
 **2. Create a new Web Service on Render**
 
@@ -515,8 +569,8 @@ git push -u origin main
 | Setting | Value |
 |---|---|
 | **Environment** | Python 3 |
-| **Build Command** | `pip install -r requirements.txt` |
-| **Start Command** | `uvicorn main:app --host 0.0.0.0 --port 10000` |
+| **Build Command** | `pip install -r requirements.txt` (runtime only — PyTorch is not needed to serve) |
+| **Start Command** | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
 | **Instance Type** | Free (512 MB) — sufficient for inference only |
 
 **4. Set environment variables**
@@ -526,27 +580,27 @@ In the Render dashboard → **Environment** tab:
 | Key | Value |
 |---|---|
 | `GROQ_API_KEY` | `gsk_...` (your free Groq key) |
-| `FOREXGUARD_FAST` | `1` |
+| `GROQ_MODEL` | *(optional)* preferred model id; otherwise auto-selected |
 
 **5. Deploy**
 
 Click **Create Web Service**. Render will build and deploy automatically. The first deploy takes 2–4 minutes.
 
-Your service URL will be: `https://forexguard-xxxx.onrender.com`
+This project's service URL: `https://forexguard.onrender.com`
 
 **6. Verify**
 
 ```bash
-curl https://forexguard-xxxx.onrender.com/health
-# → {"status": "ok", "users_loaded": 500}
+curl https://forexguard.onrender.com/health
+# → {"status": "ok", "models_ready": true, ...}
 
-curl https://forexguard-xxxx.onrender.com/
+curl https://forexguard.onrender.com/
 # → API status with model info
 ```
 
 **7. Open the dashboard**
 
-Navigate to: `https://forexguard-xxxx.onrender.com/dashboard`
+Navigate to: `https://forexguard.onrender.com/dashboard`
 
 The dashboard auto-detects the API base URL from `window.location.origin` — no configuration needed.
 
@@ -578,10 +632,11 @@ docker push YOUR_REGISTRY/forexguard:latest
 ### Trade-offs
 
 - **Blended scoring (60/40)** prioritises stability over immediate reactivity. A user's baseline does not change from a single event, but repeated anomalous events will progressively shift the live score upward.
-- **LOF fitted on training users only** (`novelty=True`). New users fall back to IF-only inference until they accumulate sufficient event history.
+- **LOF fitted on training users only** (`novelty=True`), so it can score unseen users directly.
+- **Transformer not re-run live:** live scoring reuses each user's pre-computed Transformer score (population median for unseen users). Re-running the 90-day sequence model per event would exceed the free-tier CPU/RAM budget; IF + LOF capture the live deviation.
 - **Transformer trained unsupervised** because the anomaly rate in real brokerage data would be <1%, making supervised labels unavailable at scale. The paper's sigmoid classifier is replaced by MSE reconstruction threshold.
 - **Fast mode by default** reduces the hyperparameter sweep from ~2 hours to ~15 minutes with <1% AUC impact. Full sweep is available via `FOREXGUARD_FAST=0`.
-- **LLM summaries capped at 20 users** during training to avoid Groq free-tier rate limits. All CRITICAL/HIGH users receive summaries at inference time via the API.
+- **LLM summaries** are generated during training for up to 100 CRITICAL/HIGH users (highest risk first) (Groq free-tier rate limits). Any user can get one on demand via `/score?generate_llm=true`. If Groq is unavailable, a deterministic rule-based narrative built from the SHAP drivers is returned and labelled `summary_source: "rule_based"` — API error text is never shown as a summary.
 
 ### Limitations
 
@@ -597,14 +652,19 @@ docker push YOUR_REGISTRY/forexguard:latest
 ```
 forexguard/
 ├── generate_data.py            # Phase 1: synthetic data generation
-├── feature_engineering.py      # Phase 2: feature extraction (80+ features)
+├── feature_engineering.py      # Phase 2: feature extraction (97 features)
 ├── train_models.py             # Phase 3: model training + ensemble
 ├── main.py                     # Phase 4: FastAPI + WebSocket server
+├── fg_common.py                # Shared by training + API: derived features, tiers, narratives
 ├── stream_simulator.py         # Async event replay simulator
 ├── dashboard.html              # Real-time compliance dashboard
 ├── Dockerfile                  # Container definition
-├── requirements.txt            # Python dependencies
+├── requirements.txt            # Runtime dependencies (API) — pinned
+├── requirements-train.txt      # Full pipeline dependencies (Phases 1–3)
+├── render.yaml / runtime.txt   # Render deployment config
 ├── README.md                   # This file
+├── ForexGuard Prototype.pdf    # Project report (submission)
+├── report/                     # LaTeX source of the report + its figures
 │
 ├── data/                       # Generated at runtime
 │   ├── portal_events.csv       # Client portal activity stream
@@ -637,5 +697,5 @@ forexguard/
 - Liu, F. T., Ting, K. M., & Zhou, Z-H. (2008). *Isolation Forest*. IEEE ICDM.
 - Breunig, M. M. et al. (2000). *LOF: Identifying Density-Based Local Outliers*. ACM SIGMOD.
 - Vaswani, A. et al. (2017). *Attention Is All You Need*. NeurIPS.
-- Rousseeuw, P. J. & Croux, C. (1993). *Alternatives to the Median Absolute Deviation*. JASA. *(IQR threshold method)*
+- Rousseeuw, P. J. & Croux, C. (1993). *Alternatives to the Median Absolute Deviation*. JASA. *(IQR distribution diagnostics)*
 - Platt, J. (1999). *Probabilistic Outputs for SVMs and Comparisons to Regularized Likelihood Methods*. *(Platt scaling)*

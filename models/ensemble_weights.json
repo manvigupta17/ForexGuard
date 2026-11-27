@@ -5,11 +5,13 @@
     "local_outlier_factor",
     "staged_transformer"
   ],
-  "if_auc": 0.7628,
-  "lof_auc": 0.7253,
-  "trans_auc": 0.6435,
-  "ensemble_auc": 0.766,
-  "ensemble_ap": 0.5301,
-  "best_threshold": 0.2982,
-  "bayesian_used": true
+  "if_auc": 0.7681,
+  "lof_auc": 0.7834,
+  "trans_auc": 0.5616,
+  "ensemble_auc": 0.7557,
+  "ensemble_ap": 0.5163,
+  "ensemble_test_auc": 0.7522,
+  "ensemble_test_ap": 0.5573,
+  "best_threshold": 0.5188,
+  "bayesian_used": false
 }

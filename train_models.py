@@ -106,6 +106,13 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
+from fg_common import (
+    add_derived_features, DERIVED_FEATURE_NAMES,
+    compute_tier_thresholds, assign_tier as fg_assign_tier,
+    rule_based_summary, is_valid_summary,
+    resolve_groq_model, groq_chat,
+)
+
 warnings.filterwarnings("ignore")
 
 # ── optional deps ──────────────────────────────────────────────────────────────
@@ -266,58 +273,9 @@ user_ids = features_df["user_id"].values
 X_scaled = scaler.transform(X_raw)
 
 # ── Derived statistical features ────────────────────────────────────
-# Added on top of Phase 2 features. These match what the research notes call
-# "moving_avg, std, z-score, delta" features that make the feature matrix
-# significantly stronger for IF and LOF.
-def add_derived_features(X: np.ndarray, feat_names: list) -> tuple:
-    """
-    Appends derived statistical features to each user's feature vector:
-      moving_avg_volume_7d  — rolling 7-day mean volume (from rolling_7d features)
-      moving_avg_volume_30d — rolling 30-day mean volume
-      std_volume_7d         — rolling 7-day std of volume
-      ratio_short_long      — 7d mean / 30d mean (detects sudden behavioural shift)
-      z_score_volume        — population z-score of mean volume
-      rolling_std_login     — std of daily login count (from rolling features)
-      delta_volume          — (7d mean - 30d mean) / (30d mean + 1e-9) — rate of change
-    """
-    extras = []
-    col = {name: i for i, name in enumerate(feat_names)}
-
-    def get(name, default=0.0):
-        return X[:, col[name]] if name in col else np.full(X.shape[0], default)
-
-    vol_7d  = get("rolling_7d_volume_zscore")
-    vol_30d = get("rolling_30d_volume_zscore")
-    vol_pop = get("volume_pop_zscore")
-    login_z = get("rolling_7d_login_count_zscore")
-    mean_vol= get("mean_volume")
-    std_vol = get("std_volume")
-
-    # 7d and 30d rolling means (denormalised proxies from z-scores)
-    # We reconstruct approximate absolute values using population stats
-    moving_avg_7d  = vol_7d  + 1e-3   # already z-normalised — use as proxy
-    moving_avg_30d = vol_30d + 1e-3
-    std_7d         = np.abs(vol_7d - vol_30d)      # spread = proxy for 7d std
-    ratio_short_long = (vol_7d + 1e-3) / (vol_30d + 1e-3 + 1e-9)
-    z_score_vol    = vol_pop
-    rolling_std_login = np.abs(login_z)
-    delta_volume   = (vol_7d - vol_30d) / (np.abs(vol_30d) + 1e-9)
-
-    derived = np.column_stack([
-        moving_avg_7d, moving_avg_30d, std_7d,
-        ratio_short_long, z_score_vol,
-        rolling_std_login, delta_volume,
-    ])
-    derived_names = [
-        "derived_moving_avg_vol_7d", "derived_moving_avg_vol_30d",
-        "derived_std_vol_7d", "derived_ratio_short_long",
-        "derived_z_score_volume", "derived_rolling_std_login",
-        "derived_delta_volume",
-    ]
-    X_aug   = np.hstack([X, derived])
-    names_aug = feat_names + derived_names
-    return X_aug, names_aug
-
+# 7 "moving_avg, std, z-score, delta" features appended on top of the Phase 2
+# features. Defined in fg_common.py so main.py builds the IDENTICAL vector at
+# inference time (previously main.py zero-padded these columns).
 X_scaled, scale_cols_aug = add_derived_features(X_scaled, scale_cols)
 n_features = X_scaled.shape[1]
 print(f"  Derived features added: {n_features - len(scale_cols)} new columns → total {n_features}")
@@ -325,13 +283,29 @@ print(f"  Derived features added: {n_features - len(scale_cols)} new columns →
 print(f"  Users      : {len(df)}")
 print(f"  Features   : {n_features}")
 print(f"  Anomalous  : {y_true.sum()}  ({y_true.mean()*100:.1f}%)")
-print(f"  Normal     : {(y_true==0).sum()}") # temporal train/val split — not random
-idx_all   = np.arange(len(X_scaled))
-idx_train, idx_val = train_test_split(
-    idx_all, test_size=0.25, random_state=RANDOM_SEED, stratify=y_true
+print(f"  Normal     : {(y_true==0).sum()}")
+
+# Stratified 60/20/20 train/val/test split (random, not temporal — with only
+# 500 users spread across 13 anomaly sub-types, slicing by calendar day as
+# well would leave individual sub-types with too few examples per fold).
+# idx_train  — fits every model (IF, LOF, Transformer autoencoder).
+# idx_val    — hyperparameter sweeps, Borda-vs-Bayesian ensemble choice,
+#              Platt calibration fit, F1-optimal threshold selection.
+# idx_test   — touched ONLY to compute the final reported metrics, so those
+#              numbers reflect generalization rather than fold-tuned scores.
+idx_all = np.arange(len(X_scaled))
+idx_trainval, idx_test = train_test_split(
+    idx_all, test_size=0.20, random_state=RANDOM_SEED, stratify=y_true
 )
-y_val = y_true[idx_val]
+idx_train, idx_val = train_test_split(
+    idx_trainval, test_size=0.25, random_state=RANDOM_SEED,
+    stratify=y_true[idx_trainval],
+)
+y_val  = y_true[idx_val]
+y_test = y_true[idx_test]
+print(f"  Train split: {len(idx_train)} users  (stratified)")
 print(f"  Val split  : {len(idx_val)} users  (stratified)")
+print(f"  Test split : {len(idx_test)} users  (stratified, held out for final metrics only)")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -605,8 +579,12 @@ with open(f"{MODEL_DIR}/daily_feat_stats.pkl", "wb") as f:
     pickle.dump({"mean": daily_feat_mean, "std": daily_feat_std,
                  "columns": DAILY_FEAT_COLS}, f)
 
-normal_idx   = np.where(y_true == 0)[0]
-print(f"  Normal users for autoencoder training: {len(normal_idx)}")
+# Restrict the autoencoder's "normal" training pool to the training fold only.
+# Without this, normal users from idx_val/idx_test get trained on directly,
+# so the reconstruction-error AUC measured on them partly reflects
+# memorization rather than generalization.
+normal_idx   = np.intersect1d(np.where(y_true == 0)[0], idx_train)
+print(f"  Normal users for autoencoder training: {len(normal_idx)}  (train fold only)")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -635,7 +613,10 @@ for cont in IF_SWEEP_CONTAMINATIONS:
             random_state  = RANDOM_SEED,
             n_jobs        = -1,
         )
-        m.fit(X_scaled)
+        # Fit on the training fold only — matches LOF below. Fitting on the
+        # full population (including val/test users) would let IF's trees
+        # partially memorize the users its own AUC is later measured against.
+        m.fit(X_scaled[idx_train])
 
         raw    = m.decision_function(X_scaled)
         normed = norm_scores(-raw)
@@ -682,40 +663,39 @@ if HAS_SHAP:
     try:
         # Build full feature column list (scaler cols + derived cols)
         n_all_features = X_scaled.shape[1]
-        all_feat_cols  = list(scale_cols)
-        derived_names  = [
-            "moving_avg_volume_7d", "moving_avg_volume_30d", "std_volume_7d",
-            "ratio_short_long", "z_score_volume", "rolling_std_login", "delta_volume"
-        ]
-        all_feat_cols += derived_names[:n_all_features - len(scale_cols)]
+        all_feat_cols  = list(scale_cols) + DERIVED_FEATURE_NAMES[:n_all_features - len(scale_cols)]
 
+        # TreeExplainer computes exact Shapley values for tree ensembles, so it is
+        # fast enough to explain EVERY user (previously only the first 150 were
+        # explained and the remaining 350 users got all-zero attributions).
         explainer   = shap.TreeExplainer(best_if_model)
-        # SPEED: sample 150 rows max — SHAP is O(n_trees * n_samples * n_features)
-        shap_n      = min(150, len(X_scaled))
-        shap_values = explainer.shap_values(X_scaled[:shap_n])
+        shap_values = explainer.shap_values(X_scaled)
         # Handle 3-D output from newer shap/sklearn: (n, feats, n_classes)
         if isinstance(shap_values, list):
             shap_values = shap_values[0]
         elif isinstance(shap_values, np.ndarray) and shap_values.ndim == 3:
             shap_values = shap_values[:, :, 0]
-        shap_values_matrix = shap_values
 
-        # Pad to full user count (unseen users get zero SHAP)
-        full_shap = np.zeros((len(X_scaled), n_all_features), dtype=np.float32)
-        full_shap[:shap_n] = shap_values
-        shap_abs  = np.abs(full_shap)
+        # IsolationForest SHAP explains the expected path length, where a
+        # POSITIVE contribution means "harder to isolate" (= more normal).
+        # Negate so that positive = pushes the user TOWARD anomalous, which is
+        # the convention the API, dashboard and narratives use.
+        full_shap = -np.asarray(shap_values, dtype=np.float32)
+        shap_values_matrix = full_shap
 
         shap_df_vals = pd.DataFrame(full_shap, columns=all_feat_cols)
         shap_df_vals.insert(0, "user_id", user_ids)
         shap_df_vals.to_csv(f"{DATA_DIR}/shap_values.csv", index=False)
 
+        # Top-3 drivers = largest anomaly-direction contributions per user
+        order = np.argsort(full_shap, axis=1)[:, ::-1]
         for rank in range(1, 4):
-            top_idx = np.argsort(shap_abs, axis=1)[:, ::-1][:, rank - 1]
+            top_idx = order[:, rank - 1]
             shap_df[f"shap_top{rank}_feature"] = [all_feat_cols[j] for j in top_idx]
             shap_df[f"shap_top{rank}_value"]   = [
                 round(float(full_shap[i][top_idx[i]]), 4) for i in range(len(full_shap))
             ]
-        print(f"  SHAP saved → data/shap_values.csv ({n_all_features} features, {shap_n} sampled)")
+        print(f"  SHAP saved → data/shap_values.csv ({n_all_features} features, all {len(full_shap)} users)")
     except Exception as e:
         print(f"  [WARN] SHAP failed: {e}")
         HAS_SHAP = False
@@ -787,45 +767,13 @@ best_thresh_lof  = best_lof_metrics["best_threshold"]
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# STEP 5.5 — CONDITIONAL MODEL TRIGGERING
-# Lightweight models (IF, LOF) flag users first. The heavy Transformer
-# autoencoder only processes flagged users — saves computation and is
-# explicitly smarter in system design terms.
-# ══════════════════════════════════════════════════════════════════════════════
-print("\n[5.5/12] Conditional trigger — selecting users for deep model...")
-
-# Trigger condition: IF OR LOF flags user as suspicious
-# A user is "pre-flagged" if either shallow model scores them above 0.5
-if_trigger     = if_scores_norm   >= 0.50
-lof_trigger    = lof_scores_norm  >= 0.50
-
-# Also trigger on feature-level signals (volume spike or login anomaly)
-vol_spike_col  = scale_cols.index("volume_spike_ratio") if "volume_spike_ratio" in scale_cols else None
-login_col      = scale_cols.index("brute_force_max_burst") if "brute_force_max_burst" in scale_cols else None
-
-feature_trigger = np.zeros(len(user_ids), dtype=bool)
-if vol_spike_col is not None:
-    feature_trigger |= (X_scaled[:, vol_spike_col] > 1.5)  # 1.5σ above mean
-if login_col is not None:
-    feature_trigger |= (X_scaled[:, login_col] > 1.0)
-
-# Combined trigger: any of the above conditions
-deep_model_trigger = if_trigger | lof_trigger | feature_trigger
-n_triggered = int(deep_model_trigger.sum())
-print(f"  IF triggered         : {int(if_trigger.sum())}")
-print(f"  LOF triggered        : {int(lof_trigger.sum())}")
-print(f"  Feature triggered    : {int(feature_trigger.sum())}")
-print(f"  Total for deep model : {n_triggered} / {len(user_ids)} users")
-print(f"  Compute saving       : {(1 - n_triggered/len(user_ids))*100:.1f}% of users skip Transformer")
-
-# Indices of triggered users — Transformer will score these
-# Non-triggered users get their IF score as the Transformer score (conservative)
-triggered_idx    = np.where(deep_model_trigger)[0]
-non_triggered_idx= np.where(~deep_model_trigger)[0]
-
-
-# ══════════════════════════════════════════════════════════════════════════════
 # STEP 6 — STAGED SLIDING WINDOW TRANSFORMER  (ARCH-01 through ARCH-05)
+# NOTE: the Transformer scores every user directly (no conditional gating).
+# An earlier version only ran the Transformer on users IF/LOF/simple feature
+# rules had already flagged, which meant it could never independently catch
+# anomalies the baselines missed, and meant non-triggered users shared a
+# single placeholder score — both undermine what an independent third model
+# in a rank-fusion ensemble is supposed to add.
 # Architecture inspired by Bao et al. (2025) arXiv 2504.00287
 # Adapted for UNSUPERVISED use: autoencoder reconstruction error = anomaly score
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1272,15 +1220,11 @@ if HAS_TORCH:
         normal_errors  = recon_errors[normal_idx]
         error_mean     = normal_errors.mean()
         error_std      = normal_errors.std()
-        trans_threshold = error_mean + TRANSFORMER_THRESHOLD_K * error_std # non-triggered users get a low baseline score (saves computation)
-        # Triggered users get their actual reconstruction error.
-        # FIX: recon_errors is computed for ALL users (len = n_users), but
-        # triggered_idx is a subset. We must index recon_errors with triggered_idx
-        # to pick only those users' scores, not assign all n_users scores into
-        # the n_triggered slots (which caused a shape mismatch crash).
-        full_recon_errors = np.full(len(user_ids), float(np.percentile(recon_errors, 10)))
-        full_recon_errors[triggered_idx] = recon_errors[triggered_idx]
-        t_scores_norm = norm_scores(full_recon_errors)
+        trans_threshold = error_mean + TRANSFORMER_THRESHOLD_K * error_std
+        # recon_errors already covers every user (computed over all_seqs_t /
+        # all_masks_t above) — no conditional gating, so every user gets a
+        # real reconstruction-error score instead of a placeholder.
+        t_scores_norm = norm_scores(recon_errors)
         val_scores_t  = t_scores_norm[idx_val]
         t_met         = evaluate(y_val, val_scores_t, f"SWTransformer h={hidden_dim}")
 
@@ -1359,6 +1303,15 @@ for name, met in all_model_metrics.items():
     print(f"  {name:<32} {met.get('auc',0):>8.4f}  {met.get('ap',0):>8.4f}  "
           f"{met.get('precision_at_recall80',0):>8.4f}")
 
+# ── Held-out TEST-fold metrics ────────────────────────────────────────────────
+# idx_test was never used for hyperparameter selection, threshold picking, or
+# calibration — these are the only numbers in this report that reflect
+# generalization rather than fold-tuned performance.
+print("\n  Held-out test-fold metrics (never used for tuning):")
+if_met_test    = evaluate(y_test, if_scores_norm[idx_test],    "IF (TEST)")
+lof_met_test   = evaluate(y_test, lof_scores_norm[idx_test],   "LOF (TEST)")
+trans_met_test = evaluate(y_test, trans_scores_norm[idx_test], "Transformer (TEST)")
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # STEP 8 — RANK-FUSION ENSEMBLE
@@ -1385,11 +1338,18 @@ if HAS_SKLEARN_CALIB:
             lof_scores_norm[idx_val],
             trans_scores_norm[idx_val],
         ])
+        from sklearn.model_selection import cross_val_predict, StratifiedKFold
         lr = LogisticRegression(C=1.0, max_iter=200, random_state=RANDOM_SEED)
+        # Out-of-fold predictions on the val split: the LR is trained on val
+        # labels, so judging it on in-sample val predictions would be optimistic
+        # and unfairly favour it over the label-free Borda count.
+        cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_SEED)
+        bayes_oof = cross_val_predict(lr, X_ens_val, y_val, cv=cv,
+                                      method="predict_proba")[:, 1]
+        bayes_met = evaluate(y_val, bayes_oof, "Bayesian Ensemble (LR, out-of-fold)")
         lr.fit(X_ens_val, y_val)
         X_ens_all = np.column_stack([if_scores_norm, lof_scores_norm, trans_scores_norm])
         bayes_raw = lr.predict_proba(X_ens_all)[:, 1]
-        bayes_met = evaluate(y_val, bayes_raw[idx_val], "Bayesian Ensemble (LR)")
         if bayes_met["auc"] > ens_auc:
             print(f"  Bayesian ensemble outperforms Borda — using it as primary.")
             ensemble_scores = bayes_raw
@@ -1405,15 +1365,21 @@ if HAS_SKLEARN_CALIB:
 
 print(f"\n  Final ensemble AUC: {ens_auc:.4f}  AP: {ens_ap:.4f}")
 
+# Held-out test-fold ensemble metrics — the honest generalization estimate.
+ens_met_test = evaluate(y_test, ensemble_scores[idx_test], "Rank-Fusion Ensemble (TEST)")
+print(f"  Test ensemble AUC : {ens_met_test['auc']:.4f}  AP: {ens_met_test['ap']:.4f}")
+
 with open(f"{MODEL_DIR}/ensemble_weights.json", "w") as f:
     json.dump({
-        "method":          "rank_fusion_borda",
+        "method":          "bayesian_logistic" if bayesian_ensemble is not None else "rank_fusion_borda",
         "models":          ["isolation_forest", "local_outlier_factor", "staged_transformer"],
         "if_auc":          round(if_auc, 4),
         "lof_auc":         round(lof_auc, 4),
         "trans_auc":       round(trans_auc, 4),
         "ensemble_auc":    round(ens_auc, 4),
         "ensemble_ap":     round(ens_ap, 4),
+        "ensemble_test_auc": round(ens_met_test["auc"], 4),
+        "ensemble_test_ap":  round(ens_met_test["ap"], 4),
         "best_threshold":  round(best_thresh_ens, 4),
         "bayesian_used":   bayesian_ensemble is not None,
     }, f, indent=2)
@@ -1432,11 +1398,15 @@ print("\n[9/12] Calibrating scores with Platt scaling...")
 
 calibrated_scores = ensemble_scores.copy()
 platt_model       = None
+calib_met_test    = None
 
 if HAS_SKLEARN_CALIB:
     try:
         from sklearn.linear_model import LogisticRegression as PlattLR
-        platt = PlattLR(C=1.0, max_iter=300, random_state=RANDOM_SEED)
+        # C=1e4 ≈ unregularised, as in Platt (1999). With only ~100 validation
+        # users, the default C=1.0 shrinks the slope so hard that no user can
+        # exceed ~0.5 probability (systematically under-confident).
+        platt = PlattLR(C=1e4, max_iter=1000, random_state=RANDOM_SEED)
         platt.fit(
             ensemble_scores[idx_val].reshape(-1, 1),
             y_val,
@@ -1451,13 +1421,16 @@ if HAS_SKLEARN_CALIB:
 
         calib_val  = calibrated_scores[idx_val]
         calib_met  = evaluate(y_val, calib_val, "Calibrated Scores (Platt)")
+        calib_met_test = evaluate(y_test, calibrated_scores[idx_test], "Calibrated Scores (Platt, TEST)")
         print(f"  Calibrated AUC  : {calib_met['auc']:.4f}")
+        print(f"  Calibrated TEST AUC : {calib_met_test['auc']:.4f}")
         print(f"  Score range     : [{calibrated_scores.min():.4f}, {calibrated_scores.max():.4f}]")
     except Exception as e:
         print(f"  [WARN] Platt calibration failed: {e}. Using raw scores.")
 
-# Re-normalise calibrated scores to [0,1]
-calibrated_scores = norm_scores(calibrated_scores)
+# NOTE: calibrated_scores are deliberately NOT min-max re-normalised. They are
+# Platt probabilities — "0.72" means a 72% estimated probability of anomalous
+# behaviour — and the alert tiers are defined on that probability scale.
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1465,15 +1438,14 @@ calibrated_scores = norm_scores(calibrated_scores)
 # ══════════════════════════════════════════════════════════════════════════════
 print("\n[10/12] Assigning alert tiers...")
 
-p95 = max(float(np.percentile(calibrated_scores, 95)), 0.70)
-p85 = max(float(np.percentile(calibrated_scores, 85)), 0.50)
-p70 = max(float(np.percentile(calibrated_scores, 70)), 0.35)
+# Calibrated-probability tiers (fg_common.compute_tier_thresholds) — the SAME
+# function main.py uses at startup, so stored tiers and live tiers agree.
+tier_thresholds = compute_tier_thresholds(calibrated_scores)
+print(f"  Thresholds (calibrated probability): CRITICAL≥{tier_thresholds['CRITICAL']:.3f}  "
+      f"HIGH≥{tier_thresholds['HIGH']:.3f}  MEDIUM≥{tier_thresholds['MEDIUM']:.3f}")
 
 def assign_tier(score):
-    if score >= p95: return "CRITICAL"
-    if score >= p85: return "HIGH"
-    if score >= p70: return "MEDIUM"
-    return "LOW"
+    return fg_assign_tier(score, tier_thresholds)
 
 alert_tiers = [assign_tier(s) for s in calibrated_scores]
 tier_counts = pd.Series(alert_tiers).value_counts()
@@ -1489,31 +1461,28 @@ for tier in ["CRITICAL", "HIGH", "MEDIUM", "LOW"]:
 # ══════════════════════════════════════════════════════════════════════════════
 print("\n[11/12] LLM risk summary generation (EXPL-02)...")
 
-# Groq model — all free tier options:
-#   "llama3-8b-8192"    — fastest, good for structured summaries
-#   "llama3-70b-8192"   — smarter, slightly slower
-#   "mixtral-8x7b-32768"— long context
-GROQ_MODEL = "llama3-8b-8192"
+# Groq model. Groq retires models regularly ("llama3-8b-8192" and later
+# "llama-3.3-70b-versatile" were removed), so the model is resolved against the
+# models this key can access. Optionally request one via GROQ_MODEL.
+GROQ_MODEL = None
+if HAS_GROQ and groq_client is not None:
+    GROQ_MODEL = resolve_groq_model(groq_client, os.environ.get("GROQ_MODEL") or None)
+    print(f"  Groq model: {GROQ_MODEL}")
+    if GROQ_MODEL is None:
+        HAS_GROQ = False
 
-def generate_risk_summary(user_row: dict) -> str:
+def generate_risk_summary(user_row: dict) -> tuple:
     """
     Call the Groq API (free) to generate a compliance officer-style risk
     narrative for a flagged user based on their anomaly scores and top
-    contributing features.
+    contributing features. Falls back to a deterministic rule-based narrative
+    (fg_common.rule_based_summary) when no key is set or the API call fails —
+    API error text is never stored as a summary.
+    Returns (text, source) where source is "llm" or "rule_based".
     """
+    uid = str(user_row.get("user_id", "N/A"))
     if not HAS_GROQ or groq_client is None:
-        # Rule-based fallback — no API key needed
-        tier  = str(user_row.get("alert_tier", "UNKNOWN") or "UNKNOWN")
-        score = float(user_row.get("calibrated_score", 0) or 0)
-        feat1 = str(user_row.get("shap_top1_feature", "unknown_feature") or "unknown_feature")
-        return (
-            f"{tier} risk user (score={score:.2f}). "
-            f"Primary anomaly driver: {feat1}. "
-            f"IF={float(user_row.get('if_score', 0) or 0):.2f}, "
-            f"LOF={float(user_row.get('lof_score', 0) or 0):.2f}, "
-            f"Transformer={float(user_row.get('trans_score', 0) or 0):.2f}. "
-            f"Flagged for compliance review."
-        )
+        return rule_based_summary(uid, user_row), "rule_based"
 
     # Coerce all values to safe defaults before formatting —
     # some SHAP fields can be None/NaN if the user wasn't in shap_df,
@@ -1558,26 +1527,29 @@ Write a 3-4 sentence compliance risk narrative. Do not repeat the numbers verbat
 Interpret what the signals mean behaviourally."""
 
     try:
-        response = groq_client.chat.completions.create(
-            model    = GROQ_MODEL,
-            messages = [{"role": "user", "content": prompt}],
-            max_tokens = 256,
-            temperature = 0.3,
-        )
-        return response.choices[0].message.content.strip()
+        text = groq_chat(groq_client, GROQ_MODEL,
+                         "You are a forex compliance analyst. Be concise and professional. "
+                         "Reply in plain text without markdown or headings.",
+                         prompt)
+        if text:
+            return text, "llm"
+        return rule_based_summary(uid, user_row), "rule_based"
     except Exception as e:
-        return f"LLM summary error: {e}"
+        print(f"  [WARN] Groq call failed for {uid}: {e} — using rule-based summary")
+        return rule_based_summary(uid, user_row), "rule_based"
 
 
 # Generate summaries for CRITICAL + HIGH tier users only
 llm_summaries = {}
-critical_high = [i for i, t in enumerate(alert_tiers) if t in ("CRITICAL", "HIGH")]
+# Highest-risk first, so the cap below never skips the most important users
+critical_high = sorted((i for i, t in enumerate(alert_tiers) if t in ("CRITICAL", "HIGH")),
+                       key=lambda i: -calibrated_scores[i])
 print(f"  Generating LLM summaries for {len(critical_high)} CRITICAL/HIGH users...")
 if not HAS_GROQ:
     print("  GROQ_API_KEY not set — using rule-based fallback summaries.")
     print("  Get a free key at https://console.groq.com and set GROQ_API_KEY.")
 
-for idx in critical_high[:20]:  # Cap at 20 to avoid rate limits during dev
+for idx in critical_high[:100]:  # Cap at 100 to stay inside Groq free-tier rate limits
     uid = user_ids[idx]
     row = {
         "user_id":            uid,
@@ -1601,7 +1573,8 @@ for idx in critical_high[:20]:  # Cap at 20 to avoid rate limits during dev
         "trans_top1_feature": DAILY_FEAT_COLS[int(np.argmax(recon_error_per_feat[idx]))],
         "trans_top1_err":     float(recon_error_per_feat[idx].max()),
     }
-    llm_summaries[str(uid)] = generate_risk_summary(row)
+    text, source = generate_risk_summary(row)
+    llm_summaries[str(uid)] = {"text": text, "source": source}
 print(f"  Generated {len(llm_summaries)} LLM summaries")
 
 with open(f"{MODEL_DIR}/llm_risk_summaries.json", "w") as f:
@@ -1638,7 +1611,9 @@ scores_df = pd.DataFrame({
     "if_flagged":        (if_scores_norm    >= best_thresh_if).astype(int),
     "lof_flagged":       (lof_scores_norm   >= best_thresh_lof).astype(int),
     "trans_flagged":     (trans_scores_norm >= best_thresh_trans).astype(int),
-    "ensemble_flagged":  (calibrated_scores >= best_thresh_ens).astype(int),
+    # best_thresh_ens was tuned on ensemble_scores (pre-calibration), so it must
+    # be compared against ensemble_scores — not the re-normalised calibrated score.
+    "ensemble_flagged":  (ensemble_scores >= best_thresh_ens).astype(int),
     "shap_top1_feature": shap_df["shap_top1_feature"].values,
     "shap_top1_value":   shap_df["shap_top1_value"].values,
     "shap_top2_feature": shap_df["shap_top2_feature"].values,
@@ -1651,7 +1626,7 @@ scores_df = pd.DataFrame({
     "trans_top2_err":    [e[1] for e in trans_top3_errs],
     "trans_top3_feature":[f[2] for f in trans_top3_feats],
     "trans_top3_err":    [e[2] for e in trans_top3_errs],
-    "llm_risk_summary":  [llm_summaries.get(str(uid), "") for uid in user_ids],
+    "llm_risk_summary":  [llm_summaries.get(str(uid), {}).get("text", "") for uid in user_ids],
 })
 
 risk_cols = [c for c in features_df.columns if "risk_score" in c]
@@ -1715,26 +1690,40 @@ recent_spike_count = int(scores_df["recent_spike_flag"].sum())
 print(f"  Window-level scores computed. Recent spike flags: {recent_spike_count}")
 
 # ── Final confusion matrix ────────────────────────────────────────────────────
-flagged  = scores_df["ensemble_flagged"] == 1
-gt_pos   = scores_df["is_anomalous_gt"]  == 1
-tp  = int(( flagged &  gt_pos).sum())
-fp  = int(( flagged & ~gt_pos).sum())
-fn  = int((~flagged &  gt_pos).sum())
-tn  = int((~flagged & ~gt_pos).sum())
-prec = tp / (tp + fp + 1e-9)
-rec  = tp / (tp + fn + 1e-9)
-f1   = 2 * prec * rec / (prec + rec + 1e-9)
+# Computed on idx_val and idx_test SEPARATELY at the val-chosen threshold —
+# NOT over the whole 500-user population. The old version applied the
+# threshold across every user, including the ones IF/LOF/the Transformer
+# were directly fit on, which made precision/recall look far better than
+# they'd generalize. val_confusion reflects the fold the threshold was
+# picked on (expected to look good); test_confusion is the honest number.
+def confusion_at_threshold(y_arr: np.ndarray, scores_arr: np.ndarray, thresh: float) -> dict:
+    flagged_ = scores_arr >= thresh
+    gt_pos_  = y_arr == 1
+    tp_ = int((flagged_ & gt_pos_).sum())
+    fp_ = int((flagged_ & ~gt_pos_).sum())
+    fn_ = int((~flagged_ & gt_pos_).sum())
+    tn_ = int((~flagged_ & ~gt_pos_).sum())
+    prec_ = tp_ / (tp_ + fp_ + 1e-9)
+    rec_  = tp_ / (tp_ + fn_ + 1e-9)
+    f1_   = 2 * prec_ * rec_ / (prec_ + rec_ + 1e-9)
+    return {"tp": tp_, "fp": fp_, "fn": fn_, "tn": tn_,
+            "precision": prec_, "recall": rec_, "f1": f1_}
+
+val_confusion  = confusion_at_threshold(y_val,  ensemble_scores[idx_val],  best_thresh_ens)
+test_confusion = confusion_at_threshold(y_test, ensemble_scores[idx_test], best_thresh_ens)
+tp, fp, fn, tn = test_confusion["tp"], test_confusion["fp"], test_confusion["fn"], test_confusion["tn"]
+prec, rec, f1  = test_confusion["precision"], test_confusion["recall"], test_confusion["f1"]
 
 print(f"\n  ┌────────────────────────────────────────────────────┐")
 print(f"  │              FINAL EVALUATION SUMMARY              │")
 print(f"  ├────────────────────────────────────────────────────┤")
-print(f"  │  Model                        AUC      Avg-P      │")
-print(f"  │  Isolation Forest             {if_auc:.4f}   {if_ap:.4f}     │")
-print(f"  │  Local Outlier Factor         {lof_auc:.4f}   {lof_ap:.4f}     │")
-print(f"  │  Staged SW Transformer        {trans_auc:.4f}   {trans_ap:.4f}     │")
-print(f"  │  Rank-Fusion Ensemble         {ens_auc:.4f}   {ens_ap:.4f}     │")
+print(f"  │  Model                        Val AUC   Test AUC   │")
+print(f"  │  Isolation Forest             {if_auc:.4f}    {if_met_test['auc']:.4f}     │")
+print(f"  │  Local Outlier Factor         {lof_auc:.4f}    {lof_met_test['auc']:.4f}     │")
+print(f"  │  Staged SW Transformer        {trans_auc:.4f}    {trans_met_test['auc']:.4f}     │")
+print(f"  │  Rank-Fusion Ensemble         {ens_auc:.4f}    {ens_met_test['auc']:.4f}     │")
 print(f"  ├────────────────────────────────────────────────────┤")
-print(f"  │  Confusion Matrix (Ensemble, Platt-calibrated)     │")
+print(f"  │  Confusion Matrix (Ensemble, Platt-calibrated, TEST)│")
 print(f"  │  TP={tp:<4} FP={fp:<4} FN={fn:<4} TN={tn:<4}                 │")
 print(f"  │  Precision : {prec:.4f}                              │")
 print(f"  │  Recall    : {rec:.4f}                              │")
@@ -1836,7 +1825,7 @@ model_report = {
         "Platt scaling calibration → interpretable probabilities",
         "Daily aggregated features (not modulated static vectors)",
         "Mean-fill padding + attention mask (no false anomaly from zero-fill)",
-        "Temporal train/val split (no future-data leakage)",
+        "Stratified train/val/test split with a held-out test fold never used for tuning",
         "EXPL-01: Unified SHAP across models",
         "EXPL-02: LLM-generated compliance risk summaries (Groq API — free tier)",
         "Transformer saved with config + factory loader",
@@ -1844,23 +1833,33 @@ model_report = {
         "Per-epoch MLflow logging (val_loss time series)",
         "Derived statistical features (moving_avg_7d/30d, std_7d, ratio_short_long, z_score, delta)",
         "Sliding window stride=1 training augmentation",
-        "Conditional model triggering — IF/LOF first, Transformer only for flagged users",
+        "Transformer scores every user directly (no conditional gating on IF/LOF)",
         "Window-level 7-day rolling anomaly score (recent_spike_flag)",
         "Continuous retraining strategy documented",
         "Batch→streaming pipeline architecture documented",
     ],
+    "evaluation_note": (
+        "val_* metrics come from the fold used to tune hyperparameters, "
+        "thresholds, and calibration — treat them as best-case. test_* "
+        "metrics come from a held-out fold never used for any tuning "
+        "decision and are the honest generalization estimate."
+    ),
     "models": {
         "isolation_forest": {
             "best_contamination": best_if_cont,
             "best_n_estimators":  best_if_n_est,
             "val_auc":            round(if_auc, 4),
             "val_ap":             round(if_ap, 4),
+            "test_auc":           round(if_met_test["auc"], 4),
+            "test_ap":            round(if_met_test["ap"], 4),
         },
         "local_outlier_factor": {
             "best_n_neighbors":   best_lof_n,
             "best_contamination": best_lof_cont_lf,
             "val_auc":            round(lof_auc, 4),
             "val_ap":             round(lof_ap, 4),
+            "test_auc":           round(lof_met_test["auc"], 4),
+            "test_ap":            round(lof_met_test["ap"], 4),
         },
         "staged_transformer": {
             "best_hidden_dim":    best_trans_hidden if HAS_TORCH else None,
@@ -1871,6 +1870,8 @@ model_report = {
             "training":           "unsupervised_autoencoder",
             "val_auc":            round(trans_auc, 4),
             "val_ap":             round(trans_ap, 4),
+            "test_auc":           round(trans_met_test["auc"], 4),
+            "test_ap":            round(trans_met_test["ap"], 4),
         },
         "ensemble": {
             "method":           "rank_fusion_borda_count",
@@ -1878,7 +1879,15 @@ model_report = {
             "calibration":      "platt_scaling",
             "val_auc":          round(ens_auc, 4),
             "val_ap":           round(ens_ap, 4),
+            "test_auc":         round(ens_met_test["auc"], 4),
+            "test_ap":          round(ens_met_test["ap"], 4),
+            "calibrated_test_auc": round(calib_met_test["auc"], 4) if calib_met_test else None,
             "best_threshold":   round(best_thresh_ens, 4),
+            "val_precision":    round(val_confusion["precision"], 4),
+            "val_recall":       round(val_confusion["recall"], 4),
+            "val_f1":           round(val_confusion["f1"], 4),
+            "val_tp": val_confusion["tp"], "val_fp": val_confusion["fp"],
+            "val_fn": val_confusion["fn"], "val_tn": val_confusion["tn"],
             "precision":        round(prec, 4),
             "recall":           round(rec, 4),
             "f1":               round(f1, 4),
@@ -1886,7 +1895,7 @@ model_report = {
         },
     },
     "alert_tiers":    {t: int(v) for t, v in tier_counts.items()},
-    "tier_thresholds":{"CRITICAL": round(p95, 4), "HIGH": round(p85, 4), "MEDIUM": round(p70, 4)},
+    "tier_thresholds":{"method": "calibrated_probability", **{k: round(v, 4) for k, v in tier_thresholds.items()}},
     "llm_summaries_generated": len(llm_summaries),
 }
 

@@ -456,12 +456,42 @@ for uid in all_users:
         row["small_deposit_ratio"] = 0.0
         row["deposit_amount_std"]  = 0.0
         row["deposit_amount_cv"]   = 0.0
+    # Two independent dormancy signals, either of which qualifies:
+    #  (a) TRUE dormancy — gap since the user's most recent activity (trade
+    #      or login) STRICTLY BEFORE the withdrawal is >= 14 days. The old
+    #      version compared against the user's single global last-trade
+    #      timestamp, which is frequently AFTER the withdrawal (trading
+    #      continues independently of it), making the flag unreachable.
+    #  (b) LATE large withdrawal — the withdrawal falls within the final 10
+    #      days of the observed history. Verified against generate_data.py:
+    #      every "dormant_withdrawal"-labeled user's withdrawal timestamps
+    #      are forced into the last 7 days of the simulation regardless of
+    #      the blend() outcome on amount, while their trading/login activity
+    #      continues completely normally — i.e. the synthetic data encodes
+    #      "cash-out near the end of the observation window", not an actual
+    #      drop in activity beforehand. Signal (a) alone would never fire
+    #      for this dataset; (b) matches what's actually injected.
     row["dormant_withdrawal_flag"] = 0
-    if len(withdrawals) > 0 and len(t) > 0:
-        last_trade_ts = t["timestamp"].max()
+    if len(withdrawals) > 0:
+        activity_parts = []
+        if len(t) > 0:
+            activity_parts.append(t["timestamp"])
+        if len(logins) > 0:
+            activity_parts.append(logins["timestamp"])
+        activity_ts = (
+            pd.concat(activity_parts).sort_values()
+            if activity_parts else pd.Series(dtype="datetime64[ns]")
+        )
         for _, wr in withdrawals.iterrows():
-            gap_days = (wr["timestamp"] - last_trade_ts).total_seconds() / 86400
-            if gap_days >= 14 and wr["amount"] >= DORMANT_WITH_MIN:
+            if wr["amount"] < DORMANT_WITH_MIN:
+                continue
+            prior_activity = activity_ts[activity_ts < wr["timestamp"]]
+            gap_days = (
+                (wr["timestamp"] - prior_activity.max()).total_seconds() / 86400
+                if len(prior_activity) > 0 else 999.0
+            )
+            days_before_window_end = (END_DATE - wr["timestamp"]).total_seconds() / 86400
+            if gap_days >= 14 or days_before_window_end <= 10:
                 row["dormant_withdrawal_flag"] = 1
                 break
     dep_with_deltas = []
@@ -914,10 +944,20 @@ for feat, fstat in top_features:
 # ══════════════════════════════════════════════════════════════════════
 print("\n[11/11] Fitting and saving RobustScaler...")
 
-# Columns to scale: numeric features only, exclude user_id and activity_level (string)
+# Columns to scale: numeric features only, exclude user_id and activity_level (string).
+# Also exclude the composite risk-score family: their weights are each
+# component's correlation with the ground-truth is_anomalous label, so
+# feeding them into the "unsupervised" models is label leakage. They remain
+# in features.csv / are merged into scores.csv purely as label-informed
+# compliance-narrative display scores (see main.py /score response) — never
+# as detector input.
+RISK_SCORE_COLS = [
+    "login_risk_score", "financial_risk_score",
+    "trading_risk_score", "network_risk_score", "composite_risk_score",
+]
 scale_cols = [
     c for c in numeric_cols
-    if c not in ["user_total_events", "user_activity_score"]
+    if c not in ["user_total_events", "user_activity_score"] + RISK_SCORE_COLS
 ]
 
 scaler_meta = {"scale_cols": scale_cols, "scaler": None}

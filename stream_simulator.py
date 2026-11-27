@@ -29,6 +29,7 @@ Concurrency note:
 
 import asyncio
 import json
+import os
 import warnings
 from datetime import datetime
 
@@ -41,7 +42,8 @@ warnings.filterwarnings("ignore")
 # Configuration
 # ---------------------------------------------------------------------------
 
-BASE_URL         = "http://localhost:8000"
+# Target API — override with:  FOREXGUARD_URL=http://localhost:8000 python stream_simulator.py
+BASE_URL         = os.environ.get("FOREXGUARD_URL", "https://forexguard.onrender.com").rstrip("/")
 DATA_DIR         = "data"
 SPEED_MULTIPLIER = 1000   # replay 1000× faster than wall-clock time
 BATCH_SIZE       = 30     # concurrent requests per batch

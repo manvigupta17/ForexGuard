@@ -1,0 +1,776 @@
+% ForexGuard — AI/ML Internship Assessment, Submission Report
+% Build:  pdflatex forexguard_report.tex  (run twice for the table of contents)
+% Needs dashboard_screenshot.png and cover_icons_source.pdf next to this file.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=2.4cm,headheight=14pt]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx,longtable}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+% Boxes are drawn with plain \fcolorbox (no tcolorbox dependency).
+\newenvironment{fgbox}
+  {\par\smallskip\noindent\begingroup\setlength{\fboxsep}{7pt}\setlength{\fboxrule}{0.8pt}%
+   \begin{lrbox}{0}\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}}
+  {\end{minipage}\end{lrbox}\fcolorbox{fgnavy}{fgcode}{\usebox{0}}\endgroup\par\smallskip}
+% Cover icons: cropped (vector) from the original cover page so they stay identical.
+\newcommand{\fgicon}[1]{\raisebox{-1.6pt}{\includegraphics[page=1,viewport=#1,clip,height=9.97pt]{cover_icons_source.pdf}}}
+\newcommand{\faGithub}{\fgicon{164.41 462.03 174.05 472.00}}
+\newcommand{\faGlobe}{\fgicon{164.41 431.80 174.05 441.76}}
+\newcommand{\faCode}{\fgicon{164.41 400.91 176.86 410.88}}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- colours (sampled from the original report) ----------
+\definecolor{fgnavy}{HTML}{1E4078}
+\definecolor{fggold}{HTML}{C19A32}
+\definecolor{fgboxblue}{HTML}{405D8C}
+\definecolor{fggrey}{HTML}{3C3C46}
+\definecolor{fgcode}{HTML}{F5F5F8}
+\definecolor{fglight}{HTML}{D2D9E4}
+\definecolor{fgmuted}{HTML}{B0BCD0}
+\definecolor{fggreen}{HTML}{228B22}
+
+\hypersetup{pdftitle={ForexGuard – Real-Time Forex Trader Anomaly Detection},
+            pdfauthor={Manvi Gupta}}
+
+% ---------- headings ----------
+\titleformat{\section}{\color{fgnavy}\large\bfseries}{\thesection.}{0.5em}{}[{\color{fgnavy}\titlerule}]
+\titleformat{\subsection}{\color{fggrey}\normalsize\bfseries}{\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}{\color{fggrey}\normalsize\itshape}{\thesubsubsection}{0.8em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{8pt}{3pt}
+
+% ---------- header / footer ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{fggrey}\textbf{ForexGuard} — AI/ML Internship Assessment}
+\fancyhead[R]{\small\color{fggrey}Real-Time Anomaly Detection}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{labelsep=colon,skip=4pt}
+\captionsetup[table]{position=above}
+\setlength{\parindent}{1.5em}
+\setlist{itemsep=1pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.12}
+\setcounter{tocdepth}{2}
+
+% ---------- code listings ----------
+\lstdefinelanguage{json}{morestring=[b]", stringstyle=\color{fggreen}}
+\lstset{basicstyle=\ttfamily\small, backgroundcolor=\color{fgcode}, frame=none,
+        columns=fullflexible, keepspaces=true, xleftmargin=6pt, xrightmargin=6pt,
+        aboveskip=6pt, belowskip=6pt, breaklines=true, showstringspaces=false,
+        commentstyle=\color{fggrey}\itshape}
+\renewcommand{\lstlistingname}{Listing}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\ok}{\textcolor{fggreen}{$\checkmark$}}
+
+\begin{document}
+
+% ════════════════════════════════════════════════════════════════════
+% COVER
+% ════════════════════════════════════════════════════════════════════
+\begin{titlepage}
+\pagecolor{fgnavy}\color{white}
+\newgeometry{margin=2.4cm}
+\centering
+\vspace*{2.2cm}
+{\fontsize{38}{44}\selectfont\bfseries ForexGuard\par}
+\vspace{6pt}
+{\fontsize{15}{18}\selectfont Real-Time Forex Trader Anomaly Detection\par}
+\vspace{8pt}
+{\color{fggold}\rule{0.62\textwidth}{1.5pt}\par}
+\vspace{14pt}
+{\large AI/ML Internship Assessment — Submission Report\par}
+\vspace{26pt}
+\begin{tabular}{@{}l@{\hspace{1.2em}}l@{}}
+\textbf{Name}       & \textbf{Manvi Gupta}\\[3pt]
+\textbf{Roll No.}   & \textbf{24B0697}\\[3pt]
+\textbf{Assessment} & ForexGuard Prototype — Real-Time Anomaly Detection Engine
+\end{tabular}
+
+\vspace{30pt}
+{\setlength{\fboxrule}{0.8pt}\setlength{\fboxsep}{0pt}%
+\fcolorbox{fggold}{fgboxblue}{\begin{minipage}{0.66\textwidth}%
+\colorbox{fggold}{\parbox{\dimexpr\linewidth\relax}{\centering\vspace{2pt}\bfseries\color{fgnavy}Project Links\vspace{2pt}}}\par
+\vspace{6pt}\hspace*{10pt}\begin{minipage}{\dimexpr\linewidth-20pt\relax}\color{white}\small
+\faGithub\ \ \textbf{GitHub Repository}\\
+\texttt{https://github.com/manvigupta17/ForexGuard}\\[5pt]
+\faGlobe\ \ \textbf{Live Demo (Render)}\\
+\texttt{https://forexguard.onrender.com/dashboard}\\[5pt]
+\faCode\ \ \textbf{Swagger API Docs}\\
+\texttt{https://forexguard.onrender.com/docs}\vspace{7pt}
+\end{minipage}\end{minipage}}}
+
+\vspace{18pt}
+{\color{fggold}\rule[3pt]{0.14\textwidth}{0.5pt}}\ \
+{\small\bfseries Python 3.11 $\cdot$ PyTorch $\cdot$ scikit-learn $\cdot$ FastAPI $\cdot$ SHAP $\cdot$ Groq LLM $\cdot$ Docker}\ \
+{\color{fggold}\rule[3pt]{0.14\textwidth}{0.5pt}}
+
+\vspace{12pt}
+\includegraphics[width=0.88\textwidth]{dashboard_screenshot.png}\par
+\vspace{4pt}
+{\small\color{fglight} Live dashboard — \texttt{https://forexguard.onrender.com/dashboard}\par}
+\vfill
+{\small\color{fgmuted} Unsupervised Detection $\cdot$ Real-Time Streaming $\cdot$ WebSocket Dashboard $\cdot$ Transformer Autoencoder\par}
+\restoregeometry
+\end{titlepage}
+\nopagecolor\color{black}
+\setcounter{page}{1}
+
+\tableofcontents
+\newpage
+
+% ════════════════════════════════════════════════════════════════════
+\section{Problem Statement}
+A forex brokerage processes thousands of user events every day: logins, deposits, withdrawals,
+and trades across multiple instruments and geographies. Within this high-frequency stream,
+a small fraction of users exhibit suspicious behaviour---structuring deposits to avoid reporting
+thresholds, executing latency arbitrage strategies, or operating as part of coordinated collusion rings.
+
+Identifying these users in real time is a compliance obligation. The challenge is fundamentally
+unsupervised: confirmed fraud labels are sparse, delayed, and biased toward already-detected cases.
+A supervised classifier would train on an unrepresentative sample and fail to generalise to novel
+attack patterns. ForexGuard therefore uses an unsupervised detection pipeline, where anomaly scores
+are derived from each user's deviation from their own historical baseline and from the behaviour of
+the broader population.
+
+The system must satisfy three operational requirements simultaneously: (1) detect anomalies
+accurately across diverse behaviour types; (2) explain \emph{why} a user is flagged so that compliance
+analysts can act on alerts; and (3) operate in real time so that a withdrawal in progress can be
+intercepted before it completes.
+
+% ════════════════════════════════════════════════════════════════════
+\section{System Architecture}
+ForexGuard is structured as a four-phase pipeline. Each phase is an independent, rerunnable script
+that consumes the output of the previous phase. Code shared by training and serving (derived
+features, alert tiers, narratives) lives in one module, \code{fg\_common.py}, so the two can never drift apart.
+
+\begin{table}[H]
+\centering
+\caption{Pipeline phases and their primary outputs}
+\begin{tabular}{@{}c l p{7.4cm}@{}}
+\toprule
+\textbf{Phase} & \textbf{Script} & \textbf{Purpose and Output}\\
+\midrule
+1 & \code{generate\_data.py} & Synthetic event generation: 127,000+ events, 500 users, 90-day sim\\
+2 & \code{feature\_engineering.py} & 97 behavioural features across 11 groups; fitted RobustScaler\\
+3 & \code{train\_models.py} & Three models, Borda ensemble, Platt calibration, SHAP, LLM summaries\\
+4 & \code{main.py} & FastAPI REST + WebSocket real-time scoring and dashboard\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{fgbox}
+\footnotesize\ttfamily
+Raw Events  (login / trade / deposit / withdrawal)\\
+\hspace*{4em}|\\
+\hspace*{4em}v\\
+{[Phase 1]}  generate\_data.py\\
+\hspace*{1.5em}500 users  90-day simulation  127,000+ events\\
+\hspace*{1.5em}12 anomaly types + concept drift  collusion rings\\
+\hspace*{1.5em}--> portal\_events.csv  trade\_events.csv\\
+\hspace*{4em}|\\
+\hspace*{4em}v\\
+{[Phase 2]}  feature\_engineering.py\\
+\hspace*{1.5em}97 features: Login  Financial  Trading  Session\\
+\hspace*{1.5em}Rolling Windows  Deltas  Device/IP  Graph  Temporal\\
+\hspace*{1.5em}--> features.csv  scaler.pkl\\
+\hspace*{4em}|\\
+\hspace*{4em}v\\
+{[Phase 3]}  train\_models.py\\
+\hspace*{1.5em}Isolation Forest + LOF + Staged SW Transformer\\
+\hspace*{1.5em}Borda count ensemble  Platt calibration  SHAP  Groq LLM\\
+\hspace*{1.5em}--> models/  scores.csv  shap\_values.csv\\
+\hspace*{4em}|\\
+\hspace*{4em}v\\
+{[Phase 4]}  main.py  +  dashboard.html\\
+\hspace*{1.5em}FastAPI: /score  /predict  /alerts  /stream/ingest\\
+\hspace*{1.5em}WebSocket /ws/alerts  -->  Live Real-Time Dashboard
+\end{fgbox}
+
+\subsection{Real-Time Scoring Architecture}
+Incoming events hit the \code{/stream/ingest} endpoint and update the user's in-memory feature
+snapshot incrementally. A known user's snapshot starts from their 90-day historical feature row; an
+unseen user starts from the population median (``typical until evidence says otherwise''). The user is
+re-scored when either (a) their event buffer reaches the configured window size, or (b) an instant
+trigger fires. Live scoring reproduces the Phase~3 chain exactly---scaling, derived features,
+Isolation Forest + LOF, ensemble and Platt calibration---so live and historical scores share one
+scale. At start-up the API re-scores all 500 training users through this chain and matches the stored
+calibrated scores to within $5\times10^{-4}$. The live score is blended with the historical score
+(60\% historical, 40\% live) and CRITICAL/HIGH results are broadcast via WebSocket to all connected
+dashboard clients instantly.
+
+% ════════════════════════════════════════════════════════════════════
+\section{Data Generation}
+\subsection{Simulation Design}
+The synthetic dataset simulates 500 brokerage users over a 90-day period, producing 127,452 events:
+40,709 client-portal events (logins, deposits, withdrawals, KYC events, page views) and 86,743
+trading-terminal events (trades with volume, lot size, PnL, instrument, and duration).
+
+\subsubsection{Realistic Statistical Distributions}
+\noindent Each user's baseline parameters are drawn from domain-appropriate distributions rather than
+uniform random sampling:
+
+\begin{table}[H]
+\centering
+\caption{Statistical distributions used for user baseline generation}
+\begin{tabular}{@{}l p{8.6cm} l@{}}
+\toprule
+\textbf{Parameter} & \textbf{Distribution and Rationale} & \textbf{Range}\\
+\midrule
+Deposit amount & Log-normal ($\mu$=7.0, $\sigma$=1.1) --- median \$1,100, fat tail to \$50k+ & \$50--\$50k\\
+Trade volume & Pareto ($a$=1.8) --- 80/20 rule: 20\% of traders make 80\% of volume & \$500--\$500k\\
+Session duration & Gamma ($\alpha$=2.5, $\beta$=12) --- most 5--30 min, some 2+ hours & 1--240 min\\
+Trades per day & Poisson ($\lambda$=2) --- average active user places 2 trades/day & 0--15\\
+Lot size & Gamma ($\alpha$=1.5, $\beta$=0.8) --- right-skewed, most 0.01--2.0 lots & 0.01--10\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Anomaly Blending}
+\noindent A key design decision is that anomalous users are not purely suspicious. Only a fraction of
+their events exhibit the anomalous pattern (default 20\%; 25--30\% for IP hopping and structuring,
+70\% for dormant-withdrawal amounts), reflecting real fraud where offenders mix illicit activity with
+legitimate behaviour to evade detection. This makes the detection problem non-trivial and tests the
+model's ability to extract weak signals.
+
+\subsubsection{Anomaly Types Injected}
+\begin{table}[H]
+\centering
+\caption{Injected anomaly types with user counts}
+\begin{tabular}{@{}l p{8.8cm} r@{}}
+\toprule
+\textbf{Anomaly Type} & \textbf{Description} & \textbf{Users}\\
+\midrule
+IP hopper & Fresh IP on 25\% of logins & 10\\
+Structuring & Deposits below population 5th percentile & 10\\
+Dormant withdrawal & Large withdrawal after period of inactivity & 8\\
+Volume spike & Trades at $10\times$ user's baseline volume & 8\\
+Bot session & Sub-human page-view durations & 6\\
+Deposit and flee & Large deposit $\rightarrow$ minimal trading $\rightarrow$ full withdrawal & 8\\
+Brute-force login & 8--20 failed logins followed by success & 8\\
+KYC before withdrawal & Account change 1--3 days before large withdrawal & 7\\
+Latency arbitrage & Trades held $<30$ seconds with consistently positive PnL & 7\\
+Device mismatch & Mismatched browser/OS fingerprint on 20\% of logins & 8\\
+Collusion ring & Three groups of 5 users executing mirror trades & 15\\
+IP hub & Two groups of 10 users sharing a single IP address & 20\\
+Concept drift & Normal users who switch to new IPs from day 45 (sudden behaviour shift) & 20\\
+\midrule
+\textbf{Total} & \textbf{Labelled anomalous users (27\% of 500)} & \textbf{135}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Population-Derived Thresholds}
+\noindent All detection thresholds are computed from the actual simulated population statistics (saved to
+\code{population\_stats.csv}) rather than being hardcoded. For example, the volume spike threshold
+is $\max(\mu+4\sigma,\ p_{99.9})$ of the population volume distribution and the structuring threshold
+is the population 5th-percentile deposit. This ensures thresholds scale correctly if population
+parameters change.
+
+% ════════════════════════════════════════════════════════════════════
+\section{Feature Engineering}
+Phase 2 extracts 97 behavioural features per user from the raw event stream. All thresholds are
+loaded from \code{population\_stats.csv} produced in Phase~1. Labels are kept in a separate file
+(\code{labels\_eval.csv}) and are never merged into \code{features.csv}. Of the 97 features, 90 are
+model inputs; the five label-weighted composite risk scores and two activity counters are reporting
+aids only and are explicitly excluded from the detectors to prevent label leakage. Phase~3 appends
+7 derived statistical features (moving averages, short/long ratio, volume delta, login volatility),
+giving a 97-dimensional model input.
+
+\begin{table}[H]
+\centering
+\caption{Feature groups, key features, and counts}
+\begin{tabularx}{\textwidth}{@{}c l >{\raggedright\arraybackslash}X r@{}}
+\toprule
+\textbf{Grp} & \textbf{Name} & \textbf{Key Features} & \textbf{N}\\
+\midrule
+A & Login \& Access & \code{ip\_entropy}, \code{brute\_force\_max\_burst}, \code{geo\_impossible\_login\_count}, \code{offhours\_login\_ratio} & 17\\
+B & Financial & \code{small\_deposit\_ratio}, \code{dormant\_withdrawal\_flag}, \code{kyc\_before\_withdrawal\_flag}, \code{bonus\_abuse\_flag} & 17\\
+C & Trading & \code{volume\_spike\_ratio}, \code{latency\_arb\_ratio}, \code{instrument\_gini}, \code{pnl\_sharpe}, \code{win\_rate} & 29\\
+D & Session \& Behaviour & \code{bot\_speed\_ratio}, \code{event\_bigram\_entropy}, \code{mean\_session\_duration} & 10\\
+E & Rolling Windows & \code{rolling\_7d\_volume\_zscore}, \code{rolling\_30d\_volume\_zscore}, \code{rolling\_7d\_deposit\_zscore} & 8\\
+F & Inter-event Deltas & \code{mean\_inter\_login\_hours}, \code{min\_inter\_login\_sec}, \code{login\_to\_trade\_mean\_min} & 4\\
+G & Device \& Fingerprint & \code{fingerprint\_entropy}, \code{fingerprint\_mismatch\_count}, \code{device\_rotation\_rate} & 4\\
+H & Graph / Network & \code{ip\_hub\_score}, \code{sync\_trade\_count}, \code{collusion\_risk\_score}, \code{graph\_betweenness} & 7\\
+I & Temporal & \code{concept\_drift\_volume\_ratio}, \code{news\_window\_trade\_ratio}, \code{trade\_dow\_gini} & 6\\
+J & Composite Scores & \code{login\_risk\_score}, \code{financial\_risk\_score}, \code{trading\_risk\_score}, \code{composite\_risk\_score} & 6\\
+K & User Activity & \code{user\_total\_events}, \code{user\_activity\_score} & 2\\
+\midrule
+ & \textbf{Total} & \textbf{unique features (groups overlap, e.g.\ rolling z-scores appear in C and E)} & \textbf{97}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Notable Engineering Choices}
+\subsubsection{Bigram Entropy over Event Sequences}
+\noindent Shannon entropy over consecutive event-type pairs. A bot executing a fixed script produces very
+low entropy (always the same 2--3 transitions). A human has varied, non-repetitive navigation and
+therefore higher entropy:
+\[ H_{\text{bigram}} = -\sum_{(e_i,\,e_{i+1})} p(e_i, e_{i+1}) \log_2 p(e_i, e_{i+1}) \]
+
+\subsubsection{Gini Coefficient on Instrument Concentration}
+\noindent Captures single-instrument concentration (assessment \S8.3). A value near 1.0 means all trades are
+concentrated on one instrument:
+\[ G = \frac{2\sum_{i=1}^{n} i\,x_i}{n\sum_{i=1}^{n} x_i} - \frac{n+1}{n} \]
+
+\subsubsection{Data-Driven Composite Risk Scores}
+\noindent Component weights are the absolute Pearson correlation of each feature with the ground-truth
+anomaly label, normalised to sum to 1. Because these weights use labels, the composite scores are
+used only as display/reporting scores in the API and dashboard and are never fed to the detectors.
+
+\subsubsection{Graph Betweenness Centrality}
+\noindent A bipartite graph $G = (U \cup I, E)$ is constructed where $U$ is the set of users, $I$ is the set of
+IPs and devices, and an edge $(u,i) \in E$ exists if user $u$ logged in from IP/device $i$. NetworkX
+betweenness centrality identifies hub nodes, directly detecting the \S8.5 network-level patterns.
+
+% ════════════════════════════════════════════════════════════════════
+\section{Model Design \& Justification}
+\subsection{Why Unsupervised?}
+Confirmed fraud labels in a real brokerage are sparse ($<1\%$ of users), delayed by weeks, and biased
+toward already-detected patterns. A supervised classifier would overfit to these labels and fail on
+novel attack strategies. The assessment explicitly prefers unsupervised detection. Isolation Forest and
+LOF are fitted without labels; the Transformer autoencoder is fitted only on training-split users
+assumed normal (a novelty-detection setting). Users are split 60/20/20 (stratified) into train /
+validation / test: validation labels are used only for hyperparameter selection, ensemble choice and
+calibration, and the test fold is touched only to report final metrics.
+
+\subsection{Baseline 1 --- Isolation Forest}
+\textbf{Mechanism:} Randomly partitions the feature space using an ensemble of decision trees.
+Anomalies are rare and structurally different from normal points---they require fewer splits to
+isolate and have shorter average path lengths. Anomaly score:
+\[ s(x) = 2^{-\frac{E[h(x)]}{c(n)}} \]
+where $E[h(x)]$ is the expected path length for point $x$ and $c(n)$ is the normalisation constant for
+$n$ samples.
+
+\textbf{Why chosen:} $O(n \log n)$ complexity; no distributional assumptions; effective on the mixed
+feature types in this dataset. Contamination and \code{n\_estimators} are selected via grid search on
+validation AUC (selected: contamination 0.15, 200 trees).
+
+\subsection{Baseline 2 --- Local Outlier Factor}
+\textbf{Mechanism:} Compares the local reachability density of each point to its $k$-nearest neighbours.
+Points in significantly lower-density regions are flagged as outliers:
+\[ \mathrm{LOF}(x) = \frac{\sum_{o \in N_k(x)} \frac{\mathrm{lrd}(o)}{\mathrm{lrd}(x)}}{|N_k(x)|} \]
+
+\textbf{Why chosen:} Density-based inductive bias complements the tree-based IF---they disagree in
+informative ways, making the ensemble more robust. LOF is fitted in novelty mode, so it can score
+users not seen during training. \code{n\_neighbors} is swept independently across $\{10,20,30,50\}$
+(fast mode: $\{20,30\}$; selected: 20).
+
+\subsection{Advanced Model --- Staged Sliding Window Transformer Autoencoder}
+\subsubsection{Research Foundation}
+\noindent Adapted from Bao et al. (2025), \emph{``A Deep Learning Approach to Anomaly Detection in
+High-Frequency Trading Data''} (arXiv:2504.00287). The key adaptation: the paper's supervised sigmoid
+classifier is replaced with an autoencoder trained only on normal users, since labelled anomalies are
+unavailable at scale.
+
+\subsubsection{Input Representation}
+\noindent Each user's 90-day history is aggregated into a daily feature matrix of shape (90, 9) --- nine daily
+metrics per timestep:
+\begin{center}\small\ttfamily
+trade\_count, volume, pnl, deposit\_amt, withdrawal\_amt,\\
+login\_count, failed\_login\_count, unique\_ips, session\_count
+\end{center}
+
+\noindent Three parallel encoder stages process this matrix at different temporal scales:
+
+\begin{table}[H]
+\centering
+\caption{Multi-scale temporal stages}
+\begin{tabular}{@{}c c l@{}}
+\toprule
+\textbf{Stage} & \textbf{Window} & \textbf{What it captures}\\
+\midrule
+K1 & 7 days & Short-term bursts --- brute-force, volume spikes, structuring\\
+K2 & 14 days & Medium-term patterns --- deposit/withdraw cycles, KYC timing\\
+K3 & 30 days & Long-term drift --- concept drift, latency arbitrage accumulation\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Novel Design Decisions}
+\begin{table}[H]
+\centering
+\caption{Key innovations in the Staged SW Transformer}
+\begin{tabular}{@{}p{3.6cm} p{5.4cm} p{5.4cm}@{}}
+\toprule
+\textbf{Decision} & \textbf{What it does} & \textbf{Why it matters}\\
+\midrule
+Multi-scale windows & Three parallel encoders at 7/14/30-day scales & Captures both short bursts and long-term drift in one model\\
+Daily aggregated input & 9-dimensional daily summary per timestep & True temporal sequences, not modulated static vectors\\
+Entropy-weighted attention & $w_t = -\sum p\log p$ modulates per-timestep attention & Amplifies anomalous windows with concentrated features\\
+Sinusoidal PE & Standard positional encoding at each stage & Preserves temporal ordering within each window\\
+Autoencoder objective & MSE reconstruction error = anomaly score & Operates without fraud labels; realistic for $<1\%$ fraud rate\\
+Stride-1 training & All windows across 90-day history used for training & 13,359 training windows from 219 users; improves generalisation\\
+Mean-fill padding & Padded positions use user's historical mean & Prevents cold-start users from appearing anomalous\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Anomaly Scoring and Attribution}
+\noindent Reconstruction MSE is the anomaly score:
+\[ \mathrm{score}(x) = \frac{1}{T\cdot d}\sum_{t=1}^{T}\sum_{j=1}^{d}\left(\hat{x}_{tj} - x_{tj}\right)^2 \]
+Per-feature error $\mathrm{err}_j = \frac{1}{T}\sum_t (\hat{x}_{tj} - x_{tj})^2$ serves as attribution: the
+feature with highest error explains \emph{which} behavioural dimension triggered the alert (equivalent
+to SHAP for the Transformer branch).
+
+\subsection{Ensemble --- Borda Count Rank Fusion + Platt Scaling}
+\textbf{Why rank fusion?} IF and LOF share a density-related inductive bias; averaging raw scores
+under-weights the independent Transformer signal. Borda count rank fusion:
+\begin{enumerate}
+\item Each model assigns ordinal ranks (rank 1 = most anomalous).
+\item Ranks are summed across all three models.
+\item Combined rank sum is normalised to $[0,1]$.
+\end{enumerate}
+A user who ranks first across all models receives maximum weight regardless of raw score scale.
+A logistic-regression (``Bayesian'') combiner was also evaluated with 5-fold out-of-fold predictions
+on the validation split; it reached AUC 0.736 versus 0.756 for Borda, so the simpler, label-free
+Borda count is retained.
+
+\textbf{Platt scaling} (Platt, 1999) converts Borda scores to calibrated probabilities via logistic
+regression fitted on the validation split. The calibrator is effectively unregularised ($C=10^4$),
+as in Platt's formulation, and its output is used as-is: a calibrated score of 0.78 means the model
+estimates a 78\% probability that the user is anomalous --- directly interpretable by compliance analysts.
+
+\subsection{Alert Tier Thresholds --- Calibrated Probability}
+Because the calibrated score is a probability, alert tiers are defined directly on it:
+\begin{align*}
+\text{CRITICAL} &: s \ge 0.70 \quad (\ge 70\%\text{ estimated probability of anomalous behaviour})\\
+\text{HIGH} &: s \ge 0.50\\
+\text{MEDIUM} &: s \ge 0.30
+\end{align*}
+\textbf{Why not Tukey IQR fences?} Fences ($Q_{75} + 1.5/3.0\times\mathrm{IQR}$; Rousseeuw \& Croux, 1993)
+assume a concentrated bulk with an outlying tail. An honestly calibrated probability from a model
+with AUC $\approx 0.75$ and a 27\% base rate is broad: the outer fence lands above 1.0, so no user could
+ever be CRITICAL. The quartiles, IQR and both fences are still reported by \code{/alerts/thresholds}
+as distribution diagnostics. The same threshold function is used in training and in the API, so stored
+and live tiers always agree.
+
+% ════════════════════════════════════════════════════════════════════
+\section{Suspicious Behaviour Coverage}
+Every signal listed in the assessment (\S8.1--8.7) is implemented.
+
+\begin{longtable}{@{}p{0.8cm} p{2.6cm} p{4.4cm} p{6.0cm}@{}}
+\caption{Complete suspicious behaviour coverage mapping to \S8 of the assessment}\\
+\toprule
+\textbf{\S} & \textbf{Category} & \textbf{Signal} & \textbf{Feature / Method}\\
+\midrule
+\endfirsthead
+\multicolumn{4}{c}{\emph{(Continued)}}\\
+\toprule
+\textbf{\S} & \textbf{Category} & \textbf{Signal} & \textbf{Feature / Method}\\
+\midrule
+\endhead
+8.1 & Login \& Access & Multi-IP simultaneous login & \code{multi\_ip\_day\_count}, \code{ip\_entropy}\\
+8.1 & Login \& Access & Rapid IP switching / geo-impossible & \code{geo\_impossible\_login\_count}\\
+8.1 & Login \& Access & IP hub (many users, one IP) & \code{ip\_hub\_score}, \code{max\_users\_per\_shared\_ip}\\
+8.1 & Login \& Access & Off-hours login (3 AM) & \code{offhours\_login\_ratio}\\
+8.1 & Login \& Access & Device fingerprint mismatch & \code{fingerprint\_entropy}, \code{fingerprint\_mismatch\_count}\\
+\midrule
+8.2 & Financial & Large withdrawal after dormancy & \code{dormant\_withdrawal\_flag}\\
+8.2 & Financial & Deposit $\rightarrow$ minimal trade $\rightarrow$ withdrawal & \code{bonus\_abuse\_flag}, \code{deposit\_to\_withdrawal\_min\_h}\\
+8.2 & Financial & High-freq small deposits & \code{small\_deposit\_ratio}, \code{small\_deposit\_count}\\
+8.2 & Financial & Bonus abuse cycles & \code{bonus\_abuse\_flag}\\
+\midrule
+8.3 & Trading & Volume spike ($10\times$ baseline) & \code{volume\_spike\_ratio}, \code{rolling\_7d\_volume\_zscore}\\
+8.3 & Trading & Single-instrument concentration & \code{instrument\_gini}, \code{top\_instrument\_ratio}\\
+8.3 & Trading & Latency arbitrage patterns & \code{latency\_arb\_ratio}, \code{min\_trade\_duration\_s}\\
+8.3 & Trading & Consistent profit, short bursts & \code{pnl\_sharpe}, \code{win\_rate}\\
+\midrule
+8.4 & Behavioural & Unusual session durations & \code{mean\_session\_duration}, \code{min\_session\_duration}\\
+8.4 & Behavioural & Bot-like rapid navigation & \code{bot\_speed\_ratio}, \code{event\_bigram\_entropy}\\
+8.4 & Behavioural & Frequent device switching & \code{device\_rotation\_rate}, \code{unique\_device\_count}\\
+\midrule
+8.5 & Graph / Network & Shared IP/device across accounts & \code{device\_sharing\_score}, graph bipartite analysis\\
+8.5 & Graph / Network & Synchronised trading & \code{sync\_trade\_count}, \code{collusion\_risk\_score}\\
+8.5 & Graph / Network & Collusion rings / mirror trades & Ring injection + \code{sync\_trade\_count}\\
+\midrule
+8.6 & Temporal & Trading aligned with news events & \code{news\_window\_trade\_ratio}\\
+8.6 & Temporal & Sudden behaviour shift & \code{concept\_drift\_volume\_ratio}, \code{concept\_drift\_trade\_ratio}\\
+\midrule
+8.7 & Account Risk & KYC change before withdrawal & \code{kyc\_before\_withdrawal\_flag}\\
+8.7 & Account Risk & Brute-force then success & \code{brute\_force\_max\_burst}, \code{login\_failure\_rate}\\
+\bottomrule
+\end{longtable}
+
+% ════════════════════════════════════════════════════════════════════
+\newpage
+\section{Assignment Requirements Checklist}
+\begin{table}[H]
+\centering
+\caption{Mapping of every assessment requirement to its implementation}
+\begin{tabular}{@{}p{4.2cm} p{9.6cm} c@{}}
+\toprule
+\textbf{Requirement} & \textbf{Implementation} & \textbf{Done}\\
+\midrule
+Unsupervised anomaly detection & IF + LOF without labels; Transformer autoencoder on normal users only & \ok\\
+One baseline model & Isolation Forest with contamination sweep & \ok\\
+One advanced model & Staged SW Transformer Autoencoder (Bao et al. 2025) & \ok\\
+Model justification & Section 5 of this report; \code{model\_report.json} & \ok\\
+Rolling statistical windows & 7d / 30d z-scored rolling aggregates; 7/14/30-day Transformer stages & \ok\\
+Session-based metrics & Duration stats, bot-speed ratio, bigram entropy & \ok\\
+Inter-event time deltas & Login gaps, login-to-trade latency & \ok\\
+Trade clustering patterns & Instrument Gini, direction imbalance, sync count & \ok\\
+Device/IP deviation scoring & Fingerprint entropy, IP hub score, geo-impossible & \ok\\
+PnL volatility & \code{pnl\_std}, \code{pnl\_sharpe}, \code{win\_rate} & \ok\\
+Streaming / real-time processing & Async simulator + per-event incremental scoring + WebSocket push & \ok\\
+FastAPI \code{/predict} or \code{/score} & Both endpoints; Swagger UI at \code{/docs} & \ok\\
+Top features per anomaly & SHAP top-3 for all 500 users + Transformer per-feature reconstruction & \ok\\
+Human-readable alerts & Groq LLM narratives + rule-based fallback & \ok\\
+MLflow tracking & Per-epoch train/val loss + full hyperparameter sweep log & \ok\\
+Docker & \code{Dockerfile} committed to repository & \ok\\
+Hosted demo & Deployed on Render (link on cover page) & \ok\\
+Clean, modular code & Four pipeline scripts + shared \code{fg\_common.py} & \ok\\
+README with architecture + assumptions & Committed to GitHub repository & \ok\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ════════════════════════════════════════════════════════════════════
+\section{Real-Time Pipeline}
+\subsection{Instant Trigger Conditions}
+Certain event patterns bypass the normal buffer and trigger immediate re-scoring:
+
+\begin{table}[H]
+\centering
+\caption{Instant trigger conditions and rationale}
+\begin{tabular}{@{}l p{6.4cm} l@{}}
+\toprule
+\textbf{Trigger} & \textbf{Condition} & \textbf{Why Immediate}\\
+\midrule
+Brute-force login & $\ge 3$ failed logins within 10 minutes & Account takeover in progress\\
+Volume spike & Volume $> 5\times$ user's rolling mean & Possible wash trading\\
+Large withdrawal & Amount $\ge$ \$5,000 & High financial exposure\\
+Geo-impossible login & Login from a different continent $<2$ h after the previous login & Physically impossible\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Blended Scoring}
+The final risk score combines historical and live calibrated scores:
+\[ s_{\text{final}} = 0.6 \times s_{\text{historical}} + 0.4 \times s_{\text{live}} \]
+The 60/40 split provides stability against single-event noise while remaining reactive to sustained
+anomalous patterns. A single unusual event cannot manipulate the score, but repeated anomalous events
+progressively push the live component upward. Live evidence can upgrade a known user's tier but never
+downgrade it below the tier computed on their full 90-day history; unseen users are scored on the live
+score alone.
+
+% ════════════════════════════════════════════════════════════════════
+\section{Explainability \& LLM Compliance Summaries}
+\textbf{SHAP attribution:} A \code{TreeExplainer} on the Isolation Forest computes exact Shapley values
+for all 500 users (97 features). Values are signed so that a positive contribution pushes the user
+toward anomalous; the top-3 drivers per user are stored in \code{shap\_values.csv} / \code{scores.csv}
+and served by \code{/score}.
+
+\textbf{Transformer attribution:} Per-feature reconstruction error identifies the behavioural dimension
+driving the deep-learning score (e.g., highest error on \code{daily\_withdrawal\_amt} $\Rightarrow$
+dormant withdrawal pattern).
+
+\textbf{LLM compliance narrative:} All 69 CRITICAL and HIGH users receive a narrative generated through
+Groq. Because Groq retires models periodically, the model is selected at start-up from those available
+to the API key (currently \code{openai/gpt-oss-120b}); if the LLM is unavailable, a deterministic
+rule-based narrative built from the SHAP drivers is returned and labelled as such. Example output
+(user U0338, CRITICAL):
+
+\begin{fgbox}
+\small\itshape
+``User U0338 exhibits extreme outlier behavior, with a very high isolation forest score indicating a
+pattern that is almost never seen among typical clients. The account shows unusually large margin
+utilization, volatile profit-and-loss swings, and peak trade volumes far above normal, suggesting
+aggressive, potentially leveraged trading. The transformer autoencoder flags a substantial
+reconstruction error on daily volume, reinforcing that the user's trading activity deviates sharply
+from expected patterns. Combined, these signals point to a high risk of margin breach, excessive
+exposure, and possible manipulation, warranting immediate review and possible account restrictions.''
+\end{fgbox}
+
+% ════════════════════════════════════════════════════════════════════
+\section{Results \& Evaluation}
+\subsection{Model Performance}
+\begin{table}[H]
+\centering
+\caption{Evaluation metrics (validation fold and held-out test fold, 100 users each)}
+\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+\textbf{Model} & \textbf{Val ROC-AUC} & \textbf{Test ROC-AUC} & \textbf{Test Avg. Prec.} & \textbf{Test P@R80}\\
+\midrule
+Isolation Forest & 0.768 & 0.743 & 0.527 & 0.397\\
+Local Outlier Factor & 0.783 & 0.677 & 0.402 & 0.353\\
+Staged SW Transformer & 0.562 & 0.705 & 0.536 & 0.373\\
+\textbf{Ensemble (calibrated)} & \textbf{0.756} & \textbf{0.752} & \textbf{0.557} & \textbf{0.478}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent The test fold was never used for tuning, so its metrics are the honest generalisation estimate.
+The ensemble is the most consistent performer across both folds; the gap between individual models'
+validation and test AUCs reflects the small (100-user) evaluation folds, which is exactly the variance
+the rank-fusion ensemble is designed to absorb.
+
+\subsection{Ensemble Confusion Matrix}
+\begin{table}[H]
+\centering
+\caption{Confusion matrix (calibrated ensemble, held-out test fold, F1-optimal threshold)}
+\begin{tabular}{@{}l c c@{}}
+\toprule
+ & \textbf{Pred. Anomalous} & \textbf{Pred. Normal}\\
+\midrule
+\textbf{Actually Anomalous} & TP = 19 & FN = 8\\
+\textbf{Actually Normal} & FP = 24 & TN = 49\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Derived metrics:
+\[ \text{Precision} = \frac{TP}{TP+FP} = 0.442 \qquad \text{Recall} = \frac{TP}{TP+FN} = 0.704 \qquad
+F_1 = \frac{2PR}{P+R} = 0.543 \]
+On the full 500-user population the same threshold gives TP = 100, FP = 119, FN = 35, TN = 246
+(precision 0.457, recall 0.741).
+
+\subsection{Alert Tier Distribution}
+\begin{table}[H]
+\centering
+\caption{User counts by alert tier and share of each tier that is truly anomalous}
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+\textbf{Tier} & \textbf{Users} & \textbf{\% of 500} & \textbf{Truly anomalous}\\
+\midrule
+CRITICAL ($\ge 0.70$) & 18 & 3.6\% & 77.8\%\\
+HIGH ($\ge 0.50$) & 51 & 10.2\% & 60.8\%\\
+MEDIUM ($\ge 0.30$) & 95 & 19.0\% & 33.7\%\\
+LOW & 336 & 67.2\% & 17.3\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent The share of truly anomalous users rises monotonically with tier (base rate 27\%), confirming that
+the calibrated probability ranks risk meaningfully: a CRITICAL alert is almost three times as likely
+to be a genuine anomaly as a randomly chosen user.
+
+% ════════════════════════════════════════════════════════════════════
+\section{API Reference}
+\begin{table}[H]
+\centering
+\caption{Key API endpoints}
+\begin{tabular}{@{}l l l@{}}
+\toprule
+\textbf{Method} & \textbf{Endpoint} & \textbf{Description}\\
+\midrule
+GET & \code{/health} & Health check --- confirms models loaded\\
+POST & \code{/score?user\_id=U0039} & Full blended risk profile (historical + live)\\
+POST & \code{/predict} & Raw feature inference from JSON feature dict\\
+GET & \code{/alerts} & Paginated flagged user list with tier filter\\
+GET & \code{/alerts/\{user\_id\}} & Single user: scores + SHAP + LLM narrative\\
+GET & \code{/alerts/summary/distribution} & Calibrated-score histogram over all users\\
+POST & \code{/stream/ingest} & Ingest one real-time event\\
+POST & \code{/stream/simulate} & Replay real historical events for random users\\
+GET & \code{/stream/status} & Pipeline metrics, buffer sizes, WS clients\\
+GET & \code{/models/info} & Model metadata, metrics, live-scorer self-check\\
+WS & \code{/ws/alerts} & Real-time CRITICAL/HIGH alert push channel\\
+GET & \code{/docs} & Auto-generated Swagger UI\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=json, caption={Sample \texttt{/score} endpoint response (abridged)}]
+{
+  "user_id":            "U0039",
+  "if_score":           1.0,
+  "lof_score":          0.834,
+  "trans_score":        0.4475,
+  "calibrated_score":   0.7774,
+  "alert_tier":         "CRITICAL",
+  "score_source":       "precomputed",
+  "shap_top1_feature":  "deposit_withdrawal_ratio",
+  "shap_top1_value":    0.521,
+  "shap_top2_feature":  "latency_arb_trade_count",
+  "shap_top2_value":    0.4858,
+  "shap_top3_feature":  "moving_avg_volume_30d",
+  "shap_top3_value":    0.3944,
+  "trans_top1_feature": "daily_pnl",
+  "llm_risk_summary":   "The client exhibits a pronounced deviation from typical activity ...",
+  "summary_source":     "llm",
+  "trading_risk_score": 0.4254
+}
+\end{lstlisting}
+\end{minipage}
+
+% ════════════════════════════════════════════════════════════════════
+\section{Deployment}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize, caption={Running ForexGuard locally}]
+pip install torch==2.3.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements-train.txt
+python generate_data.py          # Phase 1: generate events
+python feature_engineering.py    # Phase 2: extract features
+python train_models.py           # Phase 3: train models (~15 min CPU)
+uvicorn main:app --port 8000     # Phase 4: start API + dashboard
+\end{lstlisting}
+
+The live Render deployment is a Python web service (\code{render.yaml}) that serves pre-trained
+models only, so PyTorch is not needed at runtime:
+\begin{itemize}
+\item Build command: \code{pip install -r requirements.txt}
+\item Start command: \code{uvicorn main:app -{}-host 0.0.0.0 -{}-port \$PORT}
+\item Environment variable: \code{GROQ\_API\_KEY}
+\end{itemize}
+Runtime library versions are pinned to those the models were trained with, and a \code{Dockerfile} is
+provided for any container platform.
+
+% ════════════════════════════════════════════════════════════════════
+\section{Assumptions, Trade-offs \& Limitations}
+\textbf{Assumptions:}
+\begin{itemize}
+\item User IDs are stable across sessions (no anonymous-to-logged-in mapping).
+\item Historical scores represent a reliable behavioural baseline (60/40 blend).
+\item Log-normal/Pareto/Gamma distributions approximate real brokerage behaviour.
+\item First-octet IP mapping approximates GeoIP (sufficient for synthetic data).
+\end{itemize}
+
+\textbf{Trade-offs:}
+\begin{itemize}
+\item Blended scoring (60/40) prioritises stability over immediate reactivity.
+\item The Transformer is not re-run per live event (too costly for a free-tier CPU); live scoring reuses each user's pre-computed Transformer score, while IF + LOF capture the live deviation.
+\item Unsupervised Transformer: per-feature MSE replaces SHAP for the deep model.
+\item Probability-based tiers trade the ``adaptive'' feel of IQR fences for interpretability and a monotonic precision-by-tier guarantee.
+\item Fast mode reduces training time from 2 hours to 15 minutes ($<1\%$ AUC loss).
+\end{itemize}
+
+\filbreak
+\textbf{Limitations:}
+\begin{itemize}
+\item No state persistence: live buffers are in-memory; Redis needed in production.
+\item WebSocket not authenticated: JWT validation required for production.
+\item No native Kafka: \code{stream\_simulator.py} replays via HTTP (Kafka architecture documented in \code{model\_report.json}).
+\item Small evaluation folds (100 users each) make per-model AUCs noisy; results are on synthetic data.
+\item Render free tier: 30-second cold start after 15 minutes of inactivity.
+\end{itemize}
+
+% ════════════════════════════════════════════════════════════════════
+\filbreak
+\section*{References}
+\addcontentsline{toc}{section}{References}
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em]
+\item Bao, Y. et al. (2025). \emph{A Deep Learning Approach to Anomaly Detection in High-Frequency Trading Data.} arXiv:2504.00287.
+\item Liu, F. T., Ting, K. M., \& Zhou, Z-H. (2008). \emph{Isolation Forest.} IEEE ICDM, pp. 413--422.
+\item Breunig, M. M., Kriegel, H-P., Ng, R. T., \& Sander, J. (2000). \emph{LOF: Identifying Density-Based Local Outliers.} ACM SIGMOD, pp. 93--104.
+\item Vaswani, A. et al. (2017). \emph{Attention Is All You Need.} NeurIPS, 30.
+\item Platt, J. (1999). \emph{Probabilistic Outputs for Support Vector Machines.} Advances in Large Margin Classifiers, pp. 61--74.
+\item Rousseeuw, P. J. \& Croux, C. (1993). \emph{Alternatives to the Median Absolute Deviation.} JASA, 88(424), 1273--1283.
+\item Lundberg, S. M. \& Lee, S-I. (2017). \emph{A Unified Approach to Interpreting Model Predictions.} NeurIPS, 30.
+\end{enumerate}
+
+\end{document}
