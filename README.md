@@ -1,6 +1,5 @@
 # ForexGuard — Real-Time Forex Trader Anomaly Detection
 
-> **AI/ML Internship Assessment Submission** — Manvi Gupta
 > Unsupervised anomaly detection engine for a forex brokerage — featuring a multi-scale Transformer autoencoder, Borda count ensemble with Platt calibration, SHAP explainability, LLM compliance narratives, and a live WebSocket dashboard.
 
 | | |
@@ -8,6 +7,8 @@
 | **Live dashboard** | https://forexguard.onrender.com/dashboard |
 | **API docs (Swagger)** | https://forexguard.onrender.com/docs |
 | **Project report (PDF)** | [`ForexGuard Prototype.pdf`](ForexGuard%20Prototype.pdf) · LaTeX source in [`report/`](report/) |
+
+![ForexGuard live dashboard](report/dashboard_screenshot.png)
 
 **Headline results** (held-out test users, never used for tuning): ensemble ROC-AUC **0.752**, average precision **0.557**. Alert tiers are calibrated probabilities, and the share of truly anomalous users rises with tier: CRITICAL 78% · HIGH 61% · MEDIUM 34% · LOW 17% (base rate 27%). Details in [§3.7](#37-results).
 
